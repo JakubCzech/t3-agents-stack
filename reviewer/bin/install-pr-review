@@ -2,31 +2,51 @@
 # Install or update pr-review inside the reviewer container from its repository, using this
 # container's own gh login. Every run makes a fresh shallow clone, so no state of an earlier
 # install (stale branches, a changed default branch, another origin) can leak into this one.
+# The previous checkout is kept until the new one is installed and answers `pr-review --version`;
+# on failure it is put back and reinstalled. One install runs at a time.
 # Usage: install-pr-review [branch|tag]   (default: the repository's default branch)
 set -euo pipefail
 
 repo=${PR_REVIEW_REPO:?set PR_REVIEW_REPO=<owner>/<name> in reviewer/reviewer.env}
-dir=$HOME/src/pr-review
+src=$HOME/src
+dir=$src/pr-review
 
 die() { echo "error: $*" >&2; exit 1; }
 
 gh auth status >/dev/null 2>&1 || die "log in first: gh auth login"
 
-mkdir -p "$(dirname "$dir")"
+mkdir -p "$src"
+exec 9>"$src/.install-pr-review.lock"
+flock -n 9 || die "another install-pr-review is running"
+
 new=$(mktemp -d "$dir.new.XXXXXX")
-trap 'rm -rf "$new"' EXIT
+backup=
+# shellcheck disable=SC2329  # called by the EXIT trap
+cleanup() { if [ -n "$new" ]; then rm -rf "$new"; fi; }
+trap cleanup EXIT
+
 gh repo clone "$repo" "$new" -- -q --depth 1 -c advice.detachedHead=false ${1:+--branch "$1"} \
   || die "cannot clone $repo${1:+ at $1} (a branch or tag name is expected)"
 
-# Swap the checkout in only after a successful clone; install.sh records this path.
-if [ -d "$dir" ]; then
-  rm -rf "$dir.old"
-  mv "$dir" "$dir.old"
+# Move the current checkout to a unique backup (never a fixed name another run or a person may use),
+# then swap the new one in. mv -T never moves into an existing directory.
+if [ -e "$dir" ]; then
+  backup=$(mktemp -d "$dir.prev.XXXXXX")
+  mv -T "$dir" "$backup"
 fi
-mv "$new" "$dir"
-trap - EXIT
-rm -rf "$dir.old"
+mv -T "$new" "$dir"
+new=
 echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${1:-default branch})"
 
-"$dir/install.sh"
-pr-review --version
+if "$dir/install.sh" && pr-review --version; then
+  if [ -n "$backup" ]; then rm -rf "$backup"; fi
+  exit 0
+fi
+
+echo "error: installing $repo${1:+ at $1} failed; restoring the previous version" >&2
+rm -rf "$dir"
+if [ -n "$backup" ]; then
+  mv -T "$backup" "$dir"
+  "$dir/install.sh" >/dev/null || echo "error: reinstalling the previous version failed too" >&2
+fi
+exit 1
