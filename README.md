@@ -11,7 +11,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `compose.yml` | Parametrized stack, never run directly |
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
-| `agentctl` | Wrapper around `docker compose` per instance |
+| `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
 
 ## Usage
@@ -55,4 +55,14 @@ An instance can use its own file by setting `RULES_FILE=/path/to/rules.md` in `i
 `agentctl up` refuses to start if that path is not a regular file.
 The mounts hide any `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` already in an instance's home volume:
 move rules you still need into the file `RULES_FILE` points to before updating.
+
+First deployment of the rule mounts to an instance that already exists: its home volume may lack
+`~/.claude` or `~/.codex`, and Docker would create them as root for the mounts. Create them as `dev`
+before recreating, then rebuild the shared image (new instances get the directories from it):
+```sh
+docker exec agents-<name> mkdir -p /home/dev/.claude /home/dev/.codex
+docker exec agents-<name> sh -c 'touch ~/.claude/.w ~/.codex/.w && rm ~/.claude/.w ~/.codex/.w'
+./agentctl <name> up -d --build --force-recreate
+```
+Later changes to the rules only need `up -d --force-recreate`.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
