@@ -11,7 +11,8 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `compose.yml` | Parametrized stack, never run directly |
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
-| `agentctl` | Wrapper around `docker compose` per instance |
+| `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
+| `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
 
 ## Usage
 ```sh
@@ -30,6 +31,8 @@ sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
 ./agentctl priv exec codex login --device-auth
 ./agentctl priv exec grok login --device-auth
 ./agentctl priv exec cat /home/dev/.ssh/id_ed25519.pub   # after creating it, add to GitHub
+./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
+./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
 ```
 Open `http://10.8.0.1:<port>` over the VPN and pair with `./agentctl <name> pair`.
 
@@ -45,3 +48,23 @@ Inside a new instance create its GitHub key once:
 
 ## Updating
 See [UPDATING.md](UPDATING.md).
+
+## Agent rules
+`rules/AGENTS.md` is the single rule file for Claude Code, Codex and Grok in every instance.
+Edit it here (or `git pull`), then recreate each instance so the new file is mounted:
+`./agentctl <name> up -d --force-recreate` (no rebuild needed; running agent sessions are interrupted).
+An instance can use its own file by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`;
+`agentctl up` refuses to start if that path is not a regular file.
+The mounts hide any `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` already in an instance's home volume:
+move rules you still need into the file `RULES_FILE` points to before updating.
+
+First deployment of the rule mounts to an instance that already exists: its home volume may lack
+`~/.claude` or `~/.codex`, and Docker would create them as root for the mounts. Create them as `dev`
+before recreating, then rebuild the shared image (new instances get the directories from it):
+```sh
+docker exec agents-<name> mkdir -p /home/dev/.claude /home/dev/.codex
+docker exec agents-<name> sh -c 'touch ~/.claude/.w ~/.codex/.w && rm ~/.claude/.w ~/.codex/.w'
+./agentctl <name> up -d --build --force-recreate
+```
+Later changes to the rules only need `up -d --force-recreate`.
+Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
