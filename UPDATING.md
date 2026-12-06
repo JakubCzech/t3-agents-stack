@@ -62,8 +62,10 @@ On first start T3 downloads its runtime for the new version into the volume (10-
 ```sh
 ./agentctl work exec sh -ec 't3 --version; claude --version; codex --version; grok --version
   python3 --version; pip3 --version; uv --version; bun --version; pre-commit --version
-  shellcheck --version | sed -n 2p; actionlint -version | head -1; yq --version; aws --version
-  python3 -c "import sys; assert sys.version_info >= (3, 13), sys.version"'
+  shellcheck --version; actionlint -version; yq --version; aws --version
+  python3 -c "import sys; assert sys.version_info >= (3, 13), sys.version"
+  test "$(pip3 --version)" = "$(python3 -m pip --version)"
+  case "$(uv tool dir)" in /home/dev/*) ;; *) echo "uv tool dir outside home" >&2; exit 1;; esac'
 ./agentctl work exec claude auth status | grep loggedIn
 ./agentctl work exec codex login status
 ./agentctl work exec ssh -T git@github.com
