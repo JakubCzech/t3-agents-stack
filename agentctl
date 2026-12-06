@@ -48,11 +48,13 @@ case "${1:-}" in
   up|create)
     dir=$(grep -E "^PROJECTS_DIR=" "$env" | cut -d= -f2-)
     mkdir -p "${dir:-/home/dev/projects/$name}"
-    # Check the exact source Compose will mount (after its own parsing and variable precedence)
+    # Check the exact source Compose will mount (after its own parsing and variable precedence).
+    # A compose.yml without the rule mount (e.g. after a rollback) needs no rule file.
+    command -v jq >/dev/null || die "jq is required (apt install jq)"
     rules=$("${dc[@]}" config --format json \
       | jq -r '.services.agents.volumes[] | select(.target == "/home/dev/.claude/CLAUDE.md") | .source') \
       || die "cannot read the compose configuration"
-    [ -f "$rules" ] || die "RULES_FILE is not a regular file: ${rules:-<unset>}"
+    if [ -n "$rules" ] && [ ! -f "$rules" ]; then die "RULES_FILE is not a regular file: $rules"; fi
     exec "${dc[@]}" "$@" ;;
   *) exec "${dc[@]}" "$@" ;;
 esac

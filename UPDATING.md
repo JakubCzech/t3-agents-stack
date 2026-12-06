@@ -1,6 +1,6 @@
 # Updating T3 Code and the agent CLIs
 
-All instances share one image (`agents:latest`). Versions are pinned as defaults in
+Requires `docker`, `git` and `jq` on the host. All instances share one image (`agents:latest`). Versions are pinned as defaults in
 `compose.yml` (`T3_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `GROK_VERSION`).
 Do not override versions in `instances/*.env`: the image tag is shared, so the last build would win.
 
