@@ -23,7 +23,7 @@ ARG USER_GID=100
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client gnupg less procps jq ripgrep unzip \
-      python3 python3-pip python3-venv build-essential tini shellcheck \
+      python3 build-essential tini shellcheck \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -31,14 +31,18 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/*
 
-# Python toolchain: uv, managed Python (default python3) and pre-commit, shared read-only under /opt/uv
+# Python toolchain: uv, managed Python (default python3, pip/pip3) and pre-commit.
+# The shared install lives read-only under /opt/uv; the directory variables are set for this
+# step only, so uv run as "dev" keeps its defaults in the home directory.
 COPY --from=uv /uv /uvx /usr/local/bin/
-ENV UV_PYTHON_INSTALL_DIR=/opt/uv/python \
-    UV_PYTHON_BIN_DIR=/usr/local/bin \
-    UV_TOOL_DIR=/opt/uv/tools \
-    UV_TOOL_BIN_DIR=/usr/local/bin \
-    UV_LINK_MODE=copy
-RUN uv python install ${PYTHON_VERSION} --default \
+ENV UV_LINK_MODE=copy
+RUN export UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin \
+           UV_TOOL_DIR=/opt/uv/tools UV_TOOL_BIN_DIR=/usr/local/bin \
+ && uv python install ${PYTHON_VERSION} --default \
+ && rm -f "$(python3 -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')/EXTERNALLY-MANAGED" \
+ && python3 -m ensurepip --upgrade >/dev/null \
+ && printf '#!/bin/sh\nexec python3 -m pip "$@"\n' > /usr/local/bin/pip \
+ && chmod 755 /usr/local/bin/pip && ln -sf pip /usr/local/bin/pip3 \
  && uv tool install pre-commit==${PRE_COMMIT_VERSION} \
  && chmod -R a+rX /opt/uv
 
@@ -79,7 +83,8 @@ RUN useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash dev \
 
 USER dev
 WORKDIR /home/dev/projects
-ENV HOME=/home/dev
+ENV HOME=/home/dev \
+    PATH=/home/dev/.local/bin:$PATH
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["sleep", "infinity"]
