@@ -5,7 +5,8 @@ name: reviewer
 
 services:
   reviewer:
-    image: ${IMAGE:-agents:latest}   # same toolchain as the agents; built by ./agentctl <instance> up --build
+    image: ${IMAGE:-agents:latest}   # same toolchain as the agents; built by ./agentctl <instance> build
+    pull_policy: never               # a local build only, never a registry image of the same name
     container_name: reviewer
     hostname: reviewer
     restart: unless-stopped

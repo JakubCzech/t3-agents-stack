@@ -44,11 +44,19 @@ case "${1:-}" in
     exit 0 ;;
   reviewer)
     shift
+    # An agents instance created as "reviewer" before this name was reserved would be ambiguous.
+    [ ! -e instances/reviewer.env ] || die "instances/reviewer.env exists: rename that instance before using the reviewer container"
     env=reviewer/reviewer.env
     [ -f "$env" ] || die "create $env from reviewer/reviewer.env.template first"
+    dc=(docker compose --env-file "$env" -f reviewer/compose.yml)
     case "${1:-}" in
       exec) shift; exec docker exec -it reviewer "$@" ;;
-      *) exec docker compose --env-file "$env" -f reviewer/compose.yml "$@" ;;
+      up|create)
+        image=$("${dc[@]}" config --images) || die "cannot read the reviewer compose configuration"
+        docker image inspect "$image" >/dev/null 2>&1 \
+          || die "image $image is missing: build it first with ./agentctl <instance> build"
+        exec "${dc[@]}" "$@" ;;
+      *) exec "${dc[@]}" "$@" ;;
     esac ;;
 esac
 

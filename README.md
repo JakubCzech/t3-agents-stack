@@ -78,6 +78,7 @@ container engine, so reviews run lint and unit tests but no Docker-based tests. 
 
 ```sh
 cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
+./agentctl <instance> build                               # the shared image (skip if an instance runs already)
 ./agentctl reviewer up -d
 ./agentctl reviewer exec gh auth login --git-protocol https     # the reviewer's own GitHub login
 ./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also used to update; optional git ref
@@ -92,3 +93,6 @@ aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,Sec
 ./agentctl reviewer exec pr-review doctor --deep               # tools, logins, one live call per model
 ```
 Rotate the key by creating a new one the same way and deleting the old one in IAM.
+
+Reviews run the repository's lint and tests inside this container, with access to its logins. Review
+only branches you trust until the checks run under a separate user (planned with remote reviews).
