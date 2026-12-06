@@ -3,30 +3,50 @@
 # container's own gh login. Every run makes a fresh shallow clone, so no state of an earlier
 # install (stale branches, a changed default branch, another origin) can leak into this one.
 # The previous checkout is kept until the new one is installed and answers `pr-review --version`;
-# on failure it is put back and reinstalled. One install runs at a time.
+# on failure or interruption it is put back and reinstalled. One install runs at a time.
 # Usage: install-pr-review [branch|tag]   (default: the repository's default branch)
 set -euo pipefail
 
 repo=${PR_REVIEW_REPO:?set PR_REVIEW_REPO=<owner>/<name> in reviewer/reviewer.env}
 src=$HOME/src
 dir=$src/pr-review
+req=${1:-}    # requested branch or tag, empty for the default branch
 
 die() { echo "error: $*" >&2; exit 1; }
 
 gh auth status >/dev/null 2>&1 || die "log in first: gh auth login"
 
 mkdir -p "$src"
-exec 9>"$src/.install-pr-review.lock"
+exec 9>"$src/.install-pr-review.lock"   # held until the process ends, rollback included
 flock -n 9 || die "another install-pr-review is running"
 
-new=$(mktemp -d "$dir.new.XXXXXX")
-backup=
-# shellcheck disable=SC2329  # called by the EXIT trap
-cleanup() { if [ -n "$new" ]; then rm -rf "$new"; fi; }
-trap cleanup EXIT
+new=          # temporary clone, removed on exit
+backup=       # the previous checkout while the new one is not committed
+swapped=0     # the new checkout is at $dir
+committed=0   # the new checkout is installed and verified
 
-gh repo clone "$repo" "$new" -- -q --depth 1 -c advice.detachedHead=false ${1:+--branch "$1"} \
-  || die "cannot clone $repo${1:+ at $1} (a branch or tag name is expected)"
+# shellcheck disable=SC2329  # called by the EXIT trap
+finish() {
+  local rc=$?
+  if [ -n "$new" ]; then rm -rf "$new"; fi
+  if [ "$swapped" = 1 ] && [ "$committed" = 0 ]; then
+    echo "error: installing $repo${req:+ at $req} did not complete; restoring the previous version" >&2
+    rm -rf "$dir"
+    if [ -n "$backup" ]; then
+      mv -T "$backup" "$dir"
+      "$dir/install.sh" >/dev/null || echo "error: reinstalling the previous version failed too" >&2
+    fi
+    if [ "$rc" = 0 ]; then rc=1; fi
+  fi
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+new=$(mktemp -d "$dir.new.XXXXXX")
+gh repo clone "$repo" "$new" -- -q --depth 1 -c advice.detachedHead=false ${req:+--branch "$req"} \
+  || die "cannot clone $repo${req:+ at $req} (a branch or tag name is expected)"
 
 # Move the current checkout to a unique backup (never a fixed name another run or a person may use),
 # then swap the new one in. mv -T never moves into an existing directory.
@@ -36,17 +56,10 @@ if [ -e "$dir" ]; then
 fi
 mv -T "$new" "$dir"
 new=
-echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${1:-default branch})"
+swapped=1
+echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${req:-default branch})"
 
-if "$dir/install.sh" && pr-review --version; then
-  if [ -n "$backup" ]; then rm -rf "$backup"; fi
-  exit 0
-fi
-
-echo "error: installing $repo${1:+ at $1} failed; restoring the previous version" >&2
-rm -rf "$dir"
-if [ -n "$backup" ]; then
-  mv -T "$backup" "$dir"
-  "$dir/install.sh" >/dev/null || echo "error: reinstalling the previous version failed too" >&2
-fi
-exit 1
+"$dir/install.sh"
+pr-review --version
+committed=1
+if [ -n "$backup" ]; then rm -rf "$backup"; fi
