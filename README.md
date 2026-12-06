@@ -31,6 +31,8 @@ sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
 ./agentctl priv exec codex login --device-auth
 ./agentctl priv exec grok login --device-auth
 ./agentctl priv exec cat /home/dev/.ssh/id_ed25519.pub   # after creating it, add to GitHub
+./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
+./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
 ```
 Open `http://10.8.0.1:<port>` over the VPN and pair with `./agentctl <name> pair`.
 
