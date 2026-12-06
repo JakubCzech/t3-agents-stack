@@ -21,6 +21,27 @@ Before bumping, skim the release notes:
 - Codex: https://github.com/openai/codex/releases
 - Grok: `@xai-official/grok` on npm (check the scope: look-alike packages exist)
 
+Toolchain (bump less often; versions and SHA-256 sums are build args in `compose.yml`):
+```sh
+# Version args take the bare number (X.Y.Z); the Dockerfile adds any "v" prefix itself.
+gh api repos/astral-sh/uv/releases/latest --jq '.tag_name | ltrimstr("v")'       # UV_VERSION
+gh api repos/rhysd/actionlint/releases/latest --jq '.tag_name | ltrimstr("v")'   # ACTIONLINT_VERSION
+gh api repos/mikefarah/yq/releases/latest --jq '.tag_name | ltrimstr("v")'       # YQ_VERSION
+gh api 'repos/aws/aws-cli/tags?per_page=30' --jq '[.[].name|select(startswith("2."))][0]'   # AWSCLI_VERSION
+docker run --rm node:lts-bookworm-slim npm view bun version                       # BUN_VERSION
+docker run --rm agents:latest pip index versions pre-commit                       # PRE_COMMIT_VERSION
+```
+New checksums (never copy them from anywhere but the official release):
+```sh
+V=X.Y.Z   # bare version number
+gh release download "v$V" -R rhysd/actionlint -p "actionlint_${V}_checksums.txt" -O - | grep linux_amd64.tar.gz
+gh release download "v$V" -R mikefarah/yq -p checksums -O - | awk '$1=="yq_linux_amd64"{print $19}'   # SHA-256 column
+# AWS CLI: download to a file first, so a failed download cannot produce a checksum
+curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86_64-$V.zip" && sha256sum /tmp/awscli.zip
+```
+`PYTHON_VERSION` is the default `python3`/`pip` (managed by uv); projects need >=3.13.
+The image is amd64-only (downloaded binaries are x86_64).
+
 ## 2. Bump versions
 Edit the defaults in `compose.yml`, e.g. `T3_VERSION:-0.1.14`.
 
@@ -39,7 +60,12 @@ On first start T3 downloads its runtime for the new version into the volume (10-
 
 ## 5. Verify (per instance)
 ```sh
-./agentctl work exec sh -c 't3 --version; claude --version; codex --version; grok --version'
+./agentctl work exec sh -ec 't3 --version; claude --version; codex --version; grok --version
+  python3 --version; pip3 --version; uv --version; bun --version; pre-commit --version
+  shellcheck --version; actionlint -version; yq --version; aws --version
+  python3 -c "import sys; assert sys.version_info >= (3, 13), sys.version"
+  test "$(pip3 --version)" = "$(python3 -m pip --version)"
+  case "$(uv tool dir)" in /home/dev/*) ;; *) echo "uv tool dir outside home" >&2; exit 1;; esac'
 ./agentctl work exec claude auth status | grep loggedIn
 ./agentctl work exec codex login status
 ./agentctl work exec ssh -T git@github.com
