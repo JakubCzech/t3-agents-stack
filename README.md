@@ -13,6 +13,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `instances/example.env.template` | Template for new instances |
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
+| `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 
 ## Usage
 ```sh
@@ -68,3 +69,26 @@ docker exec agents-<name> sh -c 'touch ~/.claude/.w ~/.codex/.w && rm ~/.claude/
 ```
 Later changes to the rules only need `up -d --force-recreate`.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
+
+## Reviewer (pr-review)
+A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own
+CLI logins (same accounts as the agents, separate sessions and tokens), its own configuration and audit
+trail in the `reviewer-home` volume. It sees neither the agents' volumes nor their projects, and has no
+container engine, so reviews run lint and unit tests but no Docker-based tests. It uses the agents image.
+
+```sh
+cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
+./agentctl reviewer up -d
+./agentctl reviewer exec gh auth login --git-protocol https     # the reviewer's own GitHub login
+./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also used to update; optional git ref
+./agentctl reviewer exec claude auth login
+./agentctl reviewer exec codex login --device-auth
+```
+Bedrock: create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
+models (ideally limited to this host's IP) and stream it into the container, so the secret is never shown:
+```sh
+aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \
+  | ssh <host> 'docker exec -i reviewer /usr/local/lib/reviewer/set-aws-credentials'
+./agentctl reviewer exec pr-review doctor --deep               # tools, logins, one live call per model
+```
+Rotate the key by creating a new one the same way and deleting the old one in IAM.

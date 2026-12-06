@@ -1,0 +1,36 @@
+# Code reviewer (pr-review) in its own container: its own CLI logins, configuration and audit trail,
+# no access to the agents' volumes or projects, and no container engine.
+# Use it through ./agentctl reviewer <compose args> (settings come from reviewer/reviewer.env).
+name: reviewer
+
+services:
+  reviewer:
+    image: ${IMAGE:-agents:latest}   # same toolchain as the agents; built by ./agentctl <instance> up --build
+    container_name: reviewer
+    hostname: reviewer
+    restart: unless-stopped
+    init: false                      # tini is the image entrypoint; the default command keeps it running
+    environment:
+      TZ: ${TZ:-Europe/Warsaw}
+      PR_REVIEW_REPO: ${PR_REVIEW_REPO:-}
+      AWS_REGION: ${AWS_REGION:-eu-central-1}
+      PR_REVIEW_BEDROCK_REGION: ${PR_REVIEW_BEDROCK_REGION:-eu-central-1}
+    volumes:
+      - home:/home/dev               # logins (claude, codex, gh, AWS), pr-review install, config and audit trail
+      - type: bind
+        source: ./bin
+        target: /usr/local/lib/reviewer
+        read_only: true
+        bind:
+          create_host_path: false
+    mem_limit: ${MEM_LIMIT:-4g}
+    cpus: ${CPUS:-4}
+    pids_limit: 4096
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  home:
+    name: reviewer-home

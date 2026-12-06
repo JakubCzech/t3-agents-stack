@@ -6,3 +6,6 @@
 
 # Per-machine instance settings (only the template is versioned)
 instances/*.env
+
+# Per-machine reviewer settings (only the template is versioned)
+reviewer/reviewer.env

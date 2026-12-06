@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Install or update pr-review inside the reviewer container from its repository, using this
+# container's own gh login. Usage: install-pr-review [git ref]   (default: the remote's default branch)
+set -euo pipefail
+
+repo=${PR_REVIEW_REPO:?set PR_REVIEW_REPO=<owner>/<name> in reviewer/reviewer.env}
+dir=$HOME/src/pr-review
+
+gh auth status >/dev/null 2>&1 || { echo "error: log in first: gh auth login" >&2; exit 1; }
+gh auth setup-git >/dev/null   # git over HTTPS uses this container's gh login
+
+if [ -d "$dir/.git" ]; then
+  git -C "$dir" fetch -q --prune origin
+else
+  mkdir -p "$(dirname "$dir")"
+  gh repo clone "$repo" "$dir" -- -q
+fi
+
+ref=${1:-$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)}
+git -C "$dir" checkout -q --detach "$ref"
+echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) ($ref)"
+
+"$dir/install.sh"
+pr-review --version
