@@ -27,8 +27,8 @@ They are mounted read-only from the stack repository: change them there, not her
 
 - Never push to main/master or the default branch directly; always a feature branch and a pull request.
 - Never force-push, rebase pushed commits, or delete remote branches without asking first.
-- Never change git config. If no commit identity is configured (`git config user.email` is empty),
-  ask the user to set it instead of setting it yourself.
+- Never change git config. Before committing, check `git config user.name` and `git config user.email`;
+  if either is empty, ask the user to set it instead of setting it yourself.
 - Small, focused commits with imperative messages; reference the ticket if one exists.
 - Keep the `Co-Authored-By` trailer your tool adds to commits.
 - Before pushing, run the repository's lint and tests; if they fail, say so instead of pushing.
