@@ -44,8 +44,13 @@ case "${1:-}" in
     exit 0 ;;
   reviewer)
     # An agents instance created as "reviewer" before the name was reserved keeps working as before
-    # (handled below); the reviewer container is available once that instance is renamed.
-    [ -e instances/reviewer.env ] && { echo "note: \"reviewer\" is an agents instance here; rename it to use the reviewer container" >&2; }
+    # (handled below). With both configured the name is ambiguous: refuse rather than guess, so that
+    # e.g. a login meant for the reviewer never lands in the agents' home.
+    if [ -e instances/reviewer.env ] && [ -e reviewer/reviewer.env ]; then
+      die "\"reviewer\" is both an agents instance and the reviewer container; rename the instance first. Meanwhile:
+  agents instance:     docker compose --env-file instances/reviewer.env <args> / docker exec -it agents-reviewer <cmd>
+  reviewer container:  docker compose --env-file reviewer/reviewer.env -f reviewer/compose.yml <args> / docker exec -it reviewer <cmd>"
+    fi
     [ -e instances/reviewer.env ] || {
     shift
     env=reviewer/reviewer.env

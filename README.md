@@ -82,7 +82,7 @@ cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 # a custom IMAGE in instances/*.env must be set to the same tag in reviewer/reviewer.env
 ./agentctl reviewer up -d
 ./agentctl reviewer exec gh auth login --git-protocol https     # the reviewer's own GitHub login
-./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also used to update; optional git ref
+./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also updates; optional branch or tag
 ./agentctl reviewer exec claude auth login
 ./agentctl reviewer exec codex login --device-auth
 ```

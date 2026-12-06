@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Install or update pr-review inside the reviewer container from its repository, using this
-# container's own gh login. Usage: install-pr-review [branch|tag|commit]   (default: the default branch)
+# container's own gh login. Every run makes a fresh shallow clone, so no state of an earlier
+# install (stale branches, a changed default branch, another origin) can leak into this one.
+# Usage: install-pr-review [branch|tag]   (default: the repository's default branch)
 set -euo pipefail
 
 repo=${PR_REVIEW_REPO:?set PR_REVIEW_REPO=<owner>/<name> in reviewer/reviewer.env}
@@ -9,51 +11,22 @@ dir=$HOME/src/pr-review
 die() { echo "error: $*" >&2; exit 1; }
 
 gh auth status >/dev/null 2>&1 || die "log in first: gh auth login"
-gh auth setup-git >/dev/null   # git over HTTPS uses this container's gh login
 
-# owner/name of a GitHub remote URL (https, with or without credentials, ssh or scp form), lowercased;
-# empty for anything else. The URL itself is never printed: it may carry a token.
-github_repo() {
-  local url=${1%.git} path
-  if [[ $url =~ ^https://([^/@]+@)?github\.com/(.+)$ ]]; then
-    path=${BASH_REMATCH[2]}
-  elif [[ $url =~ ^ssh://git@github\.com/(.+)$ || $url =~ ^git@github\.com:(.+)$ ]]; then
-    path=${BASH_REMATCH[1]}
-  else
-    return 0
-  fi
-  [[ $path =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && echo "${path,,}"
-  return 0
-}
+mkdir -p "$(dirname "$dir")"
+new=$(mktemp -d "$dir.new.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+gh repo clone "$repo" "$new" -- -q --depth 1 -c advice.detachedHead=false ${1:+--branch "$1"} \
+  || die "cannot clone $repo${1:+ at $1} (a branch or tag name is expected)"
 
-if [ -d "$dir/.git" ]; then
-  # The clone must come from the configured repository, or the install would silently use other code.
-  [ "$(github_repo "$(git -C "$dir" remote get-url origin)")" = "${repo,,}" ] \
-    || die "the clone in $dir is not from $repo: move it away (mv $dir $dir.old) and run again"
-  git -C "$dir" fetch -q --prune --prune-tags --tags origin
-else
-  mkdir -p "$(dirname "$dir")"
-  gh repo clone "$repo" "$dir" -- -q
+# Swap the checkout in only after a successful clone; install.sh records this path.
+if [ -d "$dir" ]; then
+  rm -rf "$dir.old"
+  mv "$dir" "$dir.old"
 fi
-
-# A branch means the fetched remote branch, a tag the fetched tag, otherwise a commit id. A name that
-# exists only as a local branch (a stale leftover) is refused.
-if [ -n "${1:-}" ]; then
-  if git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$1^{commit}" >/dev/null; then
-    ref=refs/remotes/origin/$1
-  elif git -C "$dir" rev-parse -q --verify "refs/tags/$1^{commit}" >/dev/null; then
-    ref=refs/tags/$1
-  elif [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] && git -C "$dir" rev-parse -q --verify "$1^{commit}" >/dev/null; then
-    ref=$1
-  else
-    die "no remote branch, tag or commit named $1"
-  fi
-else
-  ref=$(git -C "$dir" symbolic-ref -q refs/remotes/origin/HEAD || echo refs/remotes/origin/main)
-fi
-git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null || die "cannot resolve $ref"
-git -C "$dir" checkout -q --detach "$ref"
-echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${ref#refs/})"
+mv "$new" "$dir"
+trap - EXIT
+rm -rf "$dir.old"
+echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${1:-default branch})"
 
 "$dir/install.sh"
 pr-review --version
