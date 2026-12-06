@@ -14,7 +14,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
-| `tests/` | Shell tests (`tests/install-pr-review.sh`: the installer against a local repository and a stub gh) |
+| `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
 
 ## Usage
 ```sh

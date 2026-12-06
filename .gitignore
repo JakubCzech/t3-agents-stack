@@ -9,3 +9,7 @@ instances/*.env
 
 # Per-machine reviewer settings (only the template is versioned)
 reviewer/reviewer.env
+
+# Python bytecode
+__pycache__/
+*.pyc
