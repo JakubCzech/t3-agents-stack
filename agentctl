@@ -48,6 +48,8 @@ case "${1:-}" in
   up|create)
     dir=$(grep -E "^PROJECTS_DIR=" "$env" | cut -d= -f2-)
     mkdir -p "${dir:-/home/dev/projects/$name}"
+    rules=$(grep -E "^RULES_FILE=" "$env" | cut -d= -f2-)
+    [ -f "${rules:-rules/AGENTS.md}" ] || die "RULES_FILE is not a regular file: ${rules:-rules/AGENTS.md}"
     exec "${dc[@]}" "$@" ;;
   *) exec "${dc[@]}" "$@" ;;
 esac

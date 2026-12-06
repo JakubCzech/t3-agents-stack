@@ -33,9 +33,20 @@ services:
     volumes:
       - home:/home/dev                                   # CLI logins, T3 state, GitHub SSH key (per instance)
       - ${PROJECTS_DIR:-/home/dev/projects/${INSTANCE}}:/home/dev/projects
-      # Agent rules, read-only: Claude Code (and Grok, via its Claude compatibility) and Codex
-      - ${RULES_FILE:-./rules/AGENTS.md}:/home/dev/.claude/CLAUDE.md:ro
-      - ${RULES_FILE:-./rules/AGENTS.md}:/home/dev/.codex/AGENTS.md:ro
+      # Agent rules, read-only: Claude Code (and Grok, via its Claude compatibility) and Codex.
+      # create_host_path: false makes a missing RULES_FILE an error instead of an empty directory.
+      - type: bind
+        source: ${RULES_FILE:-./rules/AGENTS.md}
+        target: /home/dev/.claude/CLAUDE.md
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${RULES_FILE:-./rules/AGENTS.md}
+        target: /home/dev/.codex/AGENTS.md
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       TZ: ${TZ:-Europe/Warsaw}
     mem_limit: ${MEM_LIMIT:-8g}

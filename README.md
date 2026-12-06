@@ -49,6 +49,10 @@ See [UPDATING.md](UPDATING.md).
 
 ## Agent rules
 `rules/AGENTS.md` is the single rule file for Claude Code, Codex and Grok in every instance.
-Edit it here, then `./agentctl <name> up -d` (no rebuild needed). An instance can use its own file
-by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`.
+Edit it here (or `git pull`), then recreate each instance so the new file is mounted:
+`./agentctl <name> up -d --force-recreate` (no rebuild needed; running agent sessions are interrupted).
+An instance can use its own file by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`;
+`agentctl up` refuses to start if that path is not a regular file.
+The mounts hide any `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` already in an instance's home volume:
+move rules you still need into the file `RULES_FILE` points to before updating.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.

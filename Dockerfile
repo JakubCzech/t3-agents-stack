@@ -77,7 +77,7 @@ RUN npm install -g \
 
 # Non-root user matching host user "dev" (uid 1001, gid 100)
 RUN useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash dev \
- && mkdir -p /home/dev/projects /home/dev/.ssh \
+ && mkdir -p /home/dev/projects /home/dev/.ssh /home/dev/.claude /home/dev/.codex \
  && chmod 700 /home/dev/.ssh \
  && chown -R ${USER_UID}:${USER_GID} /home/dev
 
