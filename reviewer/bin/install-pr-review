@@ -24,6 +24,7 @@ new=          # temporary clone, removed on exit
 backup_dir=   # unique directory that holds the previous checkout as $backup_dir/pr-review
 backup=       # path of the previous checkout while the new one is not committed
 committed=0   # the new checkout is installed and verified
+run_id=       # this run's id, written into the marker of its unverified checkout
 
 # shellcheck disable=SC2329  # called by the EXIT trap
 finish() {
@@ -36,8 +37,8 @@ finish() {
       rm -rf "$dir"
       mv -T "$backup" "$dir"
       "$dir/install.sh" >/dev/null || echo "error: reinstalling the previous version failed too" >&2
-    elif [ -e "$dir/.install-pr-review-new" ]; then
-      rm -rf "$dir"   # an unverified first install; without the marker $dir is still the old checkout
+    elif [ -n "$run_id" ] && [ "$(cat "$dir/.install-pr-review-new" 2>/dev/null)" = "$run_id" ]; then
+      rm -rf "$dir"   # this run's unverified first install; anything else at $dir is left alone
     fi
     if [ "$rc" = 0 ]; then rc=1; fi
   fi
@@ -49,6 +50,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 new=$(mktemp -d "$dir.new.XXXXXX")
+run_id=${new##*/}   # unique per run: ties the marker below to this run, not to an earlier, killed one
 gh repo clone "$repo" "$new" -- -q --depth 1 -c advice.detachedHead=false ${req:+--branch "$req"} \
   || die "cannot clone $repo${req:+ at $req} (a branch or tag name is expected)"
 
@@ -60,7 +62,7 @@ if [ -e "$dir" ]; then
   backup=$backup_dir/pr-review
   mv -T "$dir" "$backup"
 fi
-touch "$new/.install-pr-review-new"   # marks an unverified checkout at $dir for finish
+echo "$run_id" >"$new/.install-pr-review-new"   # marks this run's unverified checkout for finish
 mv -T "$new" "$dir"
 new=
 echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${req:-default branch})"
