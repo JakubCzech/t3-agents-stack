@@ -1,0 +1,8 @@
+# Secrets must never live here (logins and keys are in the per-instance Docker volumes)
+*.key
+*.pem
+.env
+*.bak*
+
+# Per-machine instance settings (only the template is versioned)
+instances/*.env

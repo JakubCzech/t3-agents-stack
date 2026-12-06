@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Manage per-instance agent stacks.
+#   ./agentctl list
+#   ./agentctl new <name> <port>          create instances/<name>.env from the template
+#   ./agentctl <name> <compose args...>   e.g. up -d --build | ps | logs -f | down
+#   ./agentctl <name> exec <cmd...>       run a command in the instance (interactive)
+#   ./agentctl <name> pair [label]        print a T3 pairing token/QR (valid 5 min)
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+die() { echo "error: $*" >&2; exit 1; }
+
+case "${1:-}" in
+  ""|-h|--help) sed -n "2,8p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
+  list)
+    for f in instances/*.env; do
+      [ -e "$f" ] || continue
+      n=$(basename "$f" .env)
+      p=$(grep -E "^T3_PORT=" "$f" | cut -d= -f2)
+      s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}")
+      printf "%-12s port %-6s %s\n" "$n" "$p" "${s:-not created}"
+    done
+    exit 0 ;;
+  new)
+    name=${2:-}; port=${3:-}
+    [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name must match [a-z0-9-]"
+    [[ "$port" =~ ^[0-9]+$ ]] || die "port required"
+    [ -e "instances/$name.env" ] && die "instances/$name.env already exists"
+    grep -l "^T3_PORT=$port\$" instances/*.env 2>/dev/null && die "port $port already used"
+    sed -e "s/^INSTANCE=.*/INSTANCE=$name/" -e "s/^T3_PORT=.*/T3_PORT=$port/" \
+        -e "s#^PROJECTS_DIR=.*#PROJECTS_DIR=/home/dev/projects/$name#" \
+        -e "/^# Copy to/d" instances/example.env.template > "instances/$name.env"
+    mkdir -p "/home/dev/projects/$name"
+    echo "created instances/$name.env"
+    echo "next: sudo ufw allow in on wg0 to any port $port proto tcp comment \"T3 $name via VPN\""
+    echo "      ./agentctl $name up -d"
+    exit 0 ;;
+esac
+
+name=$1; shift
+env="instances/$name.env"
+[ -f "$env" ] || die "no such instance: $name (see ./agentctl list)"
+dc=(docker compose --env-file "$env")
+
+case "${1:-}" in
+  exec) shift; exec docker exec -it "agents-$name" "$@" ;;
+  pair) exec docker exec -it "agents-$name" t3 pair --label "${2:-$name}" ;;
+  up|create)
+    dir=$(grep -E "^PROJECTS_DIR=" "$env" | cut -d= -f2-)
+    mkdir -p "${dir:-/home/dev/projects/$name}"
+    exec "${dc[@]}" "$@" ;;
+  *) exec "${dc[@]}" "$@" ;;
+esac

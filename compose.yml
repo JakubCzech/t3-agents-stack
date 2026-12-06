@@ -1,0 +1,38 @@
+# One agents stack per instance. Do not run directly; use ./agentctl <instance> ...
+# All per-instance settings come from instances/<instance>.env
+name: agents-${INSTANCE:?set INSTANCE in instances/<name>.env}
+
+services:
+  agents:
+    build:
+      context: .
+      args:
+        T3_VERSION: ${T3_VERSION:-0.1.14}
+        CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.337}
+        CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
+        GROK_VERSION: ${GROK_VERSION:-1.0.104}
+    image: ${IMAGE:-agents:latest}
+    container_name: agents-${INSTANCE}
+    hostname: agents-${INSTANCE}
+    restart: unless-stopped
+    init: false            # tini is the image entrypoint
+    command: ["t3", "serve", "--mode", "web", "--host", "0.0.0.0", "--port", "3773", "--no-browser", "/home/dev/projects"]
+    ports:
+      # Published only on the WireGuard address: reachable from VPN peers, not from the internet
+      - "${BIND_IP:-10.8.0.1}:${T3_PORT:?set T3_PORT}:3773"
+    volumes:
+      - home:/home/dev                                   # CLI logins, T3 state, GitHub SSH key (per instance)
+      - ${PROJECTS_DIR:-/home/dev/projects/${INSTANCE}}:/home/dev/projects
+    environment:
+      TZ: ${TZ:-Europe/Warsaw}
+    mem_limit: ${MEM_LIMIT:-8g}
+    cpus: ${CPUS:-6}
+    pids_limit: 4096
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  home:
+    name: agents-${INSTANCE}-home
