@@ -12,6 +12,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
 | `agentctl` | Wrapper around `docker compose` per instance |
+| `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
 
 ## Usage
 ```sh
@@ -45,3 +46,9 @@ Inside a new instance create its GitHub key once:
 
 ## Updating
 See [UPDATING.md](UPDATING.md).
+
+## Agent rules
+`rules/AGENTS.md` is the single rule file for Claude Code, Codex and Grok in every instance.
+Edit it here, then `./agentctl <name> up -d` (no rebuild needed). An instance can use its own file
+by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`.
+Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
