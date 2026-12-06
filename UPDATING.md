@@ -21,6 +21,23 @@ Before bumping, skim the release notes:
 - Codex: https://github.com/openai/codex/releases
 - Grok: `@xai-official/grok` on npm (check the scope: look-alike packages exist)
 
+Toolchain (bump less often; versions and SHA-256 sums are build args in `compose.yml`):
+```sh
+gh api repos/astral-sh/uv/releases/latest --jq .tag_name          # UV_VERSION
+gh api repos/rhysd/actionlint/releases/latest --jq .tag_name      # ACTIONLINT_VERSION
+gh api repos/mikefarah/yq/releases/latest --jq .tag_name          # YQ_VERSION
+gh api 'repos/aws/aws-cli/tags?per_page=30' --jq '[.[].name|select(startswith("2."))][0]'   # AWSCLI_VERSION
+docker run --rm node:lts-bookworm-slim npm view bun version       # BUN_VERSION
+docker run --rm agents:latest uv pip index versions pre-commit 2>/dev/null || pip index versions pre-commit   # PRE_COMMIT_VERSION
+```
+New checksums (never copy them from anywhere but the official release):
+```sh
+gh release download vX.Y.Z -R rhysd/actionlint -p 'actionlint_X.Y.Z_checksums.txt' -O - | grep linux_amd64.tar.gz
+gh release download vX.Y.Z -R mikefarah/yq -p checksums -O - | awk '$1=="yq_linux_amd64"{print $19}'   # SHA-256 column
+curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64-X.Y.Z.zip | sha256sum
+```
+`PYTHON_VERSION` is the default `python3` (managed by uv); projects need >=3.13.
+
 ## 2. Bump versions
 Edit the defaults in `compose.yml`, e.g. `T3_VERSION:-0.1.14`.
 
@@ -39,7 +56,7 @@ On first start T3 downloads its runtime for the new version into the volume (10-
 
 ## 5. Verify (per instance)
 ```sh
-./agentctl work exec sh -c 't3 --version; claude --version; codex --version; grok --version'
+./agentctl work exec sh -c 't3 --version; claude --version; codex --version; grok --version; python3 --version; uv --version; bun --version; pre-commit --version; aws --version'
 ./agentctl work exec claude auth status | grep loggedIn
 ./agentctl work exec codex login status
 ./agentctl work exec ssh -T git@github.com
