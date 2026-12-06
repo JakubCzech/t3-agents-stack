@@ -11,32 +11,49 @@ die() { echo "error: $*" >&2; exit 1; }
 gh auth status >/dev/null 2>&1 || die "log in first: gh auth login"
 gh auth setup-git >/dev/null   # git over HTTPS uses this container's gh login
 
+# owner/name of a GitHub remote URL (https, with or without credentials, ssh or scp form), lowercased;
+# empty for anything else. The URL itself is never printed: it may carry a token.
+github_repo() {
+  local url=${1%.git} path
+  if [[ $url =~ ^https://([^/@]+@)?github\.com/(.+)$ ]]; then
+    path=${BASH_REMATCH[2]}
+  elif [[ $url =~ ^ssh://git@github\.com/(.+)$ || $url =~ ^git@github\.com:(.+)$ ]]; then
+    path=${BASH_REMATCH[1]}
+  else
+    return 0
+  fi
+  [[ $path =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && echo "${path,,}"
+  return 0
+}
+
 if [ -d "$dir/.git" ]; then
   # The clone must come from the configured repository, or the install would silently use other code.
-  origin=$(git -C "$dir" remote get-url origin)
-  shopt -s nocasematch
-  [[ $origin =~ github\.com[:/]$repo(\.git)?$ ]] \
-    || die "$dir comes from $origin, not $repo: move it away (mv $dir $dir.old) and run again"
-  shopt -u nocasematch
-  git -C "$dir" fetch -q --prune --tags origin
+  [ "$(github_repo "$(git -C "$dir" remote get-url origin)")" = "${repo,,}" ] \
+    || die "the clone in $dir is not from $repo: move it away (mv $dir $dir.old) and run again"
+  git -C "$dir" fetch -q --prune --prune-tags --tags origin
 else
   mkdir -p "$(dirname "$dir")"
   gh repo clone "$repo" "$dir" -- -q
 fi
 
-# A branch name means the fetched remote branch (a local branch would be stale); a tag or commit as given.
+# A branch means the fetched remote branch, a tag the fetched tag, otherwise a commit id. A name that
+# exists only as a local branch (a stale leftover) is refused.
 if [ -n "${1:-}" ]; then
   if git -C "$dir" rev-parse -q --verify "refs/remotes/origin/$1^{commit}" >/dev/null; then
-    ref=origin/$1
-  else
+    ref=refs/remotes/origin/$1
+  elif git -C "$dir" rev-parse -q --verify "refs/tags/$1^{commit}" >/dev/null; then
+    ref=refs/tags/$1
+  elif [[ $1 =~ ^[0-9a-fA-F]{7,40}$ ]] && git -C "$dir" rev-parse -q --verify "$1^{commit}" >/dev/null; then
     ref=$1
+  else
+    die "no remote branch, tag or commit named $1"
   fi
 else
-  ref=$(git -C "$dir" symbolic-ref -q --short refs/remotes/origin/HEAD || echo origin/main)
+  ref=$(git -C "$dir" symbolic-ref -q refs/remotes/origin/HEAD || echo refs/remotes/origin/main)
 fi
-git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null || die "no such branch, tag or commit: $ref"
+git -C "$dir" rev-parse -q --verify "$ref^{commit}" >/dev/null || die "cannot resolve $ref"
 git -C "$dir" checkout -q --detach "$ref"
-echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) ($ref)"
+echo "pr-review source: $repo at $(git -C "$dir" rev-parse --short HEAD) (${ref#refs/})"
 
 "$dir/install.sh"
 pr-review --version

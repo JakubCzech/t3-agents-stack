@@ -43,9 +43,11 @@ case "${1:-}" in
     echo "      ./agentctl $name up -d"
     exit 0 ;;
   reviewer)
+    # An agents instance created as "reviewer" before the name was reserved keeps working as before
+    # (handled below); the reviewer container is available once that instance is renamed.
+    [ -e instances/reviewer.env ] && { echo "note: \"reviewer\" is an agents instance here; rename it to use the reviewer container" >&2; }
+    [ -e instances/reviewer.env ] || {
     shift
-    # An agents instance created as "reviewer" before this name was reserved would be ambiguous.
-    [ ! -e instances/reviewer.env ] || die "instances/reviewer.env exists: rename that instance before using the reviewer container"
     env=reviewer/reviewer.env
     [ -f "$env" ] || die "create $env from reviewer/reviewer.env.template first"
     dc=(docker compose --env-file "$env" -f reviewer/compose.yml)
@@ -57,7 +59,8 @@ case "${1:-}" in
           || die "image $image is missing: build it first with ./agentctl <instance> build"
         exec "${dc[@]}" "$@" ;;
       *) exec "${dc[@]}" "$@" ;;
-    esac ;;
+    esac
+    } ;;
 esac
 
 name=$1; shift

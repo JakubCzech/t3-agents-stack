@@ -79,6 +79,7 @@ container engine, so reviews run lint and unit tests but no Docker-based tests. 
 ```sh
 cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 ./agentctl <instance> build                               # the shared image (skip if an instance runs already)
+# a custom IMAGE in instances/*.env must be set to the same tag in reviewer/reviewer.env
 ./agentctl reviewer up -d
 ./agentctl reviewer exec gh auth login --git-protocol https     # the reviewer's own GitHub login
 ./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also used to update; optional git ref
