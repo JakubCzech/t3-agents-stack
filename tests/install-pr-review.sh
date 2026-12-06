@@ -29,6 +29,10 @@ git -C "$work/up" checkout -q -b broken
 printf '#!/bin/sh\n%s\nexit 1\n' "$recorder" >"$work/up/install.sh" && commit -am broken
 git -C "$work/up" checkout -q -b slow dev
 printf '#!/bin/sh\n%s\ntouch "$HOME/in-install"\nsleep 60\n' "$recorder" >"$work/up/install.sh" && commit -am slow
+# slowprev: a previous version whose reinstall takes a while when $HOME/slow-reinstall exists
+git -C "$work/up" checkout -q -b slowprev dev
+printf '#!/bin/sh\n%s\nif [ -e "$HOME/slow-reinstall" ]; then touch "$HOME/in-rollback"; sleep 2; fi\n' "$recorder" \
+  >"$work/up/install.sh" && commit -am slowprev
 git -C "$work/up" checkout -q main
 sha() { git -C "$work/up" rev-parse --short "$1"; }
 
@@ -77,17 +81,47 @@ run dev
 # Interrupted during install.sh: the whole process group gets the signal, as with Ctrl-C in a terminal.
 # TERM rather than INT: background jobs of a non-interactive shell start with SIGINT ignored, and an
 # ignored signal cannot be trapped again. Both signals take the same rollback path in the installer.
+start_bg() { HOME=$work/home PATH=$1:$work/bin:$PATH PR_REVIEW_REPO=o/r setsid "$script" "$2" >"$work/out" 2>&1 & pid=$!; }
+stop_bg() { kill -KILL -- -"$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; }
+finished() { wait "$pid" && rc=0 || rc=$?; }
+
 rm -f "$work/home/in-install"
-HOME=$work/home PATH=$work/bin:$PATH PR_REVIEW_REPO=o/r setsid "$script" slow >"$work/out" 2>&1 &
-pid=$!
+start_bg "$work/bin" slow
+if wait_for "$work/home/in-install"; then
+  kill -TERM -- -"$pid" 2>/dev/null || true; finished
+  check "an interrupted install.sh restores and reinstalls the previous version (exit 143)" eval '[ "$rc" = 143 ] && on_dev'
+else stop_bg; fail "an interrupted install.sh restores the previous version (install.sh never started)"; fi
+
+# Interrupted right after the old checkout moved to the backup, before the new one is in place:
+# a stub mv pauses there (only in this case).
+mkdir -p "$work/pausebin"
+cat >"$work/pausebin/mv" <<'EOF'
+#!/bin/sh
+/bin/mv "$@" || exit
+case "$3" in *.prev.*/pr-review) touch "$HOME/after-backup"; sleep 60 ;; esac
+EOF
+chmod +x "$work/pausebin/mv"
+rm -f "$work/home/after-backup"
+start_bg "$work/pausebin" main
+if wait_for "$work/home/after-backup"; then
+  kill -TERM -- -"$pid" 2>/dev/null || true; finished
+  check "an install interrupted between the two moves puts the previous checkout back" eval '[ "$rc" = 143 ] && on_dev'
+else stop_bg; fail "an install interrupted between the two moves (the pause was never reached)"; fi
+
+# A second signal while the previous version is being reinstalled must not stop the rollback.
+run slowprev
+touch "$work/home/slow-reinstall"; rm -f "$work/home/in-install" "$work/home/in-rollback"
+start_bg "$work/bin" slow
 if wait_for "$work/home/in-install"; then
   kill -TERM -- -"$pid" 2>/dev/null || true
-  wait "$pid" && rc=0 || rc=$?
-  check "an interrupted install restores and reinstalls the previous version" eval '[ "$rc" != 0 ] && on_dev'
-else
-  kill -KILL -- -"$pid" 2>/dev/null || true; wait "$pid" || true
-  fail "an interrupted install restores and reinstalls the previous version (install.sh never started)"
-fi
+  if wait_for "$work/home/in-rollback"; then
+    kill -TERM -- -"$pid" 2>/dev/null || true; finished
+    check "a second signal during the rollback does not stop the reinstall" \
+      eval '[ "$rc" = 143 ] && is "$(checkout)" "$(sha slowprev)" && is "$(installed)" "$(sha slowprev)"'
+  else stop_bg; fail "a second signal during the rollback (the rollback never started)"; fi
+else stop_bg; fail "a second signal during the rollback (install.sh never started)"; fi
+rm -f "$work/home/slow-reinstall"
+run dev
 
 check "no temporary directories left" eval 'is "$(leftovers)" 0'
 
