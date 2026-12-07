@@ -21,7 +21,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 ./agentctl list
 ./agentctl work ps | logs -f | restart | down
 ./agentctl work exec claude           # or, from zsh: agents claude / agents @work claude
-./agentctl work pair minis            # T3 pairing token (5 min)
+./agentctl work pair minis            # T3 pairing token (5 min) with the published address (BIND_IP:T3_PORT)
 ```
 
 ## New instance

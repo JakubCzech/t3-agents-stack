@@ -75,7 +75,19 @@ dc=(docker compose --env-file "$env")
 
 case "${1:-}" in
   exec) shift; exec docker exec -it "agents-$name" "$@" ;;
-  pair) exec docker exec -it "agents-$name" t3 pair --label "${2:-$name}" ;;
+  pair)
+    # T3 names the address it listens on inside the container, which no client can reach: print the
+    # published one (BIND_IP:T3_PORT) instead. Without a terminal, so no QR code of the wrong address.
+    bind=$(grep -E "^BIND_IP=" "$env" | cut -d= -f2-)
+    port=$(grep -E "^T3_PORT=" "$env" | cut -d= -f2-)
+    [ -n "$bind" ] && [ -n "$port" ] || die "BIND_IP and T3_PORT must be set in $env"
+    out=$(docker exec "agents-$name" t3 pair --label "${2:-$name}") || die "t3 pair failed"
+    inner=$(printf '%s\n' "$out" | sed -n 's#^Connection string: \(http://[^/ ]*\).*#\1#p')
+    [ -n "$inner" ] || { printf '%s\n' "$out"; die "unexpected t3 pair output: the address above is not rewritten"; }
+    public="http://$bind:$port"
+    printf '%s\n' "$out" | sed -e "s#$inner#$public#g" \
+      -e "s#$(printf '%s' "$inner" | sed 's#:#%3A#g; s#/#%2F#g')#$(printf '%s' "$public" | sed 's#:#%3A#g; s#/#%2F#g')#g"
+    exit 0 ;;
   up|create)
     dir=$(grep -E "^PROJECTS_DIR=" "$env" | cut -d= -f2-)
     mkdir -p "${dir:-/home/dev/projects/$name}"
