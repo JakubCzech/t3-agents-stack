@@ -77,8 +77,8 @@ Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also
 
 ## Private package index
 Every instance mounts `PACKAGE_INDEX_DIR` (default `./package-index`, empty: PyPI) read-only as
-`/etc/package-index`, where pip and uv look for their system configuration (`XDG_CONFIG_DIRS`) and index
-credentials (`NETRC`). A host job writes `pip/pip.conf`, `uv/uv.toml` and `netrc` there and renews the token
+`/etc/package-index`, where pip and uv look for their system configuration (`XDG_CONFIG_DIRS`). A host job
+writes `pip/pip.conf` and `uv/uv.toml` there (the index, with a short-lived token in its URL) and renews them
 in place, so no restart is needed after the first `./agentctl <name> up -d --force-recreate`.
 Details: [package-index/README.md](package-index/README.md). Agents never get the credentials that mint the token.
 

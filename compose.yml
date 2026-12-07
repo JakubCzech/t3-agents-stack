@@ -57,8 +57,8 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # Package index settings, read-only (package-index/README.md): pip/pip.conf, uv/uv.toml and the index token
-      # in netrc, kept current by a host job. The default directory holds none of them (PyPI).
+      # Package index settings, read-only (package-index/README.md): pip/pip.conf and uv/uv.toml with the index
+      # and its token, kept current by a host job. The default directory holds none of them (PyPI).
       - type: bind
         source: ${PACKAGE_INDEX_DIR:-./package-index}
         target: /etc/package-index
@@ -69,7 +69,6 @@ services:
       TZ: ${TZ:-Europe/Warsaw}
       COPILOT_CUSTOM_INSTRUCTIONS_DIRS: /etc/agents-rules
       XDG_CONFIG_DIRS: /etc/package-index:/etc/xdg   # pip and uv read their system configuration here
-      NETRC: /etc/package-index/netrc                # pip and uv take index credentials from it
     mem_limit: ${MEM_LIMIT:-8g}
     cpus: ${CPUS:-6}
     pids_limit: 4096
