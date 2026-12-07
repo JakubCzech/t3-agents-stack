@@ -93,9 +93,11 @@ cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
 firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
-(instance metadata), instead of an access key. The repository does not ship such a firewall. Containers reach the
-metadata service only with an IMDSv2 hop limit of 2, and then every container on the host does, so block it for all
-but the reviewer before raising the limit, matching both its bridge and its address, e.g.:
+(instance metadata), instead of an access key. The repository does not ship such a firewall. With IMDSv1 enabled every
+container already reaches the metadata service; with IMDSv2 only (`http-tokens required`) containers need a hop
+limit of 2, and then every container on the host does. Require IMDSv2 and block the metadata service for all but
+the reviewer before raising the limit, matching both its bridge and its address (adjust the values if you change
+`REVIEWER_BRIDGE` or `REVIEWER_IP`), e.g.:
 ```sh
 iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
 iptables -I DOCKER-USER -i br-reviewer -s 172.30.0.10 -d 169.254.169.254 -j RETURN   # inserted above the DROP
