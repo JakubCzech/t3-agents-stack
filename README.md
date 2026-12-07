@@ -90,7 +90,12 @@ cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 ./agentctl reviewer exec claude auth login
 ./agentctl reviewer exec codex login --device-auth
 ```
-Bedrock: create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
+The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
+`172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
+firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
+(instance metadata), instead of an access key.
+
+Bedrock with an access key (hosts without an instance role): create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
 models (ideally limited to this host's IP) and stream it into the container, so the secret is never shown:
 ```sh
 aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \

@@ -24,6 +24,9 @@ services:
         read_only: true
         bind:
           create_host_path: false
+    networks:
+      reviewer:
+        ipv4_address: ${REVIEWER_IP:-172.30.0.10}
     mem_limit: ${MEM_LIMIT:-4g}
     cpus: ${CPUS:-4}
     pids_limit: 4096
@@ -31,6 +34,18 @@ services:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
+# A fixed bridge name and address, so a host firewall can single the reviewer out (e.g. let only it reach
+# the cloud instance metadata service, and so an instance role, while every other container is blocked).
+networks:
+  reviewer:
+    name: reviewer
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: ${REVIEWER_BRIDGE:-br-reviewer}
+    ipam:
+      config:
+        - subnet: ${REVIEWER_SUBNET:-172.30.0.0/24}
 
 volumes:
   home:
