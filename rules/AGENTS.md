@@ -16,6 +16,9 @@ They are mounted read-only from the stack repository: change them there, not her
 - Reply in Polish; code, comments, commits and PR descriptions in English.
 - End every task with a short summary: what changed, what was tested, what is left.
 - If requirements are unclear, ask one concrete question instead of guessing.
+- Ask questions interactively, with your tool's question tool (in Claude Code: AskUserQuestion), not as a list
+  of questions in your reply: one question per decision, with short options, the recommended one first. Write
+  a question in text only when your tool has no such tool.
 
 # Working style
 
