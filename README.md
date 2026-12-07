@@ -12,6 +12,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
+| `package-index/` | Default (empty) package index settings; `PACKAGE_INDEX_DIR` points an instance at a private index |
 | `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex), and as `/etc/agents-rules/AGENTS.md` for Copilot CLI (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`) |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 | `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
@@ -73,6 +74,13 @@ Later changes to the rules only need `up -d --force-recreate`.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
 Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also has an ACP agent provider
 (driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
+
+## Private package index
+Every instance mounts `PACKAGE_INDEX_DIR` (default `./package-index`, empty: PyPI) read-only as
+`/etc/package-index`, where pip and uv look for their system configuration (`XDG_CONFIG_DIRS`) and index
+credentials (`NETRC`). A host job writes `pip/pip.conf`, `uv/uv.toml` and `netrc` there and renews the token
+in place, so no restart is needed after the first `./agentctl <name> up -d --force-recreate`.
+Details: [package-index/README.md](package-index/README.md). Agents never get the credentials that mint the token.
 
 ## Reviewer (pr-review)
 A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own
