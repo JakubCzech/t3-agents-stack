@@ -107,6 +107,11 @@ with ufw, a published port is reached through Docker's own rules, so filter who 
 ```sh
 ./agentctl reviewer exec sh -c 'pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC"'
 ```
+Agents can send their branches to the reviewer (pr-review remote reviews: `pr-review serve` as an SSH forced
+command on the host). Their connections to the host's sshd come from the instance's network, so a host
+firewall rule for them must name its range: pin it with `AGENTS_SUBNET` in `instances/<name>.env`
+(`./agentctl <name> down`, then `up -d` to apply), e.g.
+`sudo ufw allow proto tcp from 172.31.1.0/24 to <host VPN address> port 22 comment "pr-review: agents"`.
 
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
