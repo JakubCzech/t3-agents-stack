@@ -90,7 +90,25 @@ cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 ./agentctl reviewer exec claude auth login
 ./agentctl reviewer exec codex login --device-auth
 ```
-Bedrock: create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
+The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
+`172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
+firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
+(instance metadata), instead of an access key. The repository does not ship such a firewall. With IMDSv1 enabled every
+container already reaches the metadata service; with IMDSv2 only (`http-tokens required`) containers need a hop
+limit of 2, and then every container on the host does. Require IMDSv2 and block the metadata service for all but
+the reviewer before raising the limit, matching both its bridge and its address (adjust the values if you change
+`REVIEWER_BRIDGE` or `REVIEWER_IP`), e.g.:
+```sh
+iptables -N DOCKER-USER 2>/dev/null || true   # Docker creates the chain only when it starts; it keeps an existing one
+iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
+iptables -I DOCKER-USER -i br-reviewer -s 172.30.0.10 -d 169.254.169.254 -j RETURN   # inserted above the DROP
+```
+These rules do not survive a reboot: load them from a oneshot unit (`RemainAfterExit=yes`, a script with `set -e`)
+that runs before Docker, and make `docker.service` require it (`Requires=` and `After=` in a drop-in), so no
+container starts when loading fails. The example is for Docker's iptables backend and IPv4; with IPv6 on the bridges
+block the IPv6 metadata endpoint (`fd00:ec2::254`) the same way with `ip6tables`.
+
+Bedrock with an access key (hosts without an instance role): create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
 models (ideally limited to this host's IP) and stream it into the container, so the secret is never shown:
 ```sh
 aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \
