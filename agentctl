@@ -75,7 +75,21 @@ dc=(docker compose --env-file "$env")
 
 case "${1:-}" in
   exec) shift; exec docker exec -it "agents-$name" "$@" ;;
-  pair) exec docker exec -it "agents-$name" t3 pair --label "${2:-$name}" ;;
+  pair)
+    # T3 names the address it listens on inside the container, which no client can reach: print the
+    # published one (BIND_IP:T3_PORT) instead, and leave out its QR code, which encodes the inner address.
+    bind=$(grep -E "^BIND_IP=" "$env" | cut -d= -f2-)
+    port=$(grep -E "^T3_PORT=" "$env" | cut -d= -f2-)
+    [ -n "$bind" ] && [ -n "$port" ] || die "BIND_IP and T3_PORT must be set in $env"
+    out=$(docker exec "agents-$name" t3 pair --label "${2:-$name}") || die "t3 pair failed"
+    inner=$(printf '%s\n' "$out" | sed -n 's#^Pairing URL: \(http://[^/ ]*\)/.*#\1#p' | head -n 1)
+    [ -n "$inner" ] || die "unexpected t3 pair output (no Pairing URL line); run: docker exec -it agents-$name t3 pair"
+    public="http://$bind:$port"
+    enc() { printf '%s' "$1" | sed 's#:#%3A#g; s#/#%2F#g'; }
+    printf '%s\n' "$out" | grep -E '^(Pairing URL|App link|Token|Expires):' \
+      | sed -e "s#$inner#$public#g" -e "s#$(enc "$inner")#$(enc "$public")#g"
+    echo "In the T3 app: add a remote environment with the pairing URL (or the address $public and the token)."
+    exit 0 ;;
   up|create)
     dir=$(grep -E "^PROJECTS_DIR=" "$env" | cut -d= -f2-)
     mkdir -p "${dir:-/home/dev/projects/$name}"

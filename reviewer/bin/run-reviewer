@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The reviewer container's main process: keeps the container up and runs the pr-review dashboard on the
+# container's own address (REVIEWER_IP), port 8765, answering for DASHBOARD_PUBLIC (the address and port
+# compose publishes it on). The dashboard is restarted when it stops, and waited for while pr-review is not
+# installed yet (a new container: run install-pr-review). The container never exits because of it, so
+# `docker exec` into it keeps working. The access key stays in ~/.local/state/pr-review/ui-key; the address
+# with the key: pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC".
+set -uo pipefail
+
+ui=/home/dev/.local/bin/pr-review
+pid=
+stop() {
+  [ -z "$pid" ] || kill "$pid" 2>/dev/null
+  exit 0
+}
+trap stop TERM INT
+
+while :; do
+  if [ -x "$ui" ] && [ -n "${REVIEWER_IP:-}" ] && [ -n "${DASHBOARD_PUBLIC:-}" ]; then
+    "$ui" ui --host "$REVIEWER_IP" --port 8765 --public "$DASHBOARD_PUBLIC" &
+    pid=$!
+    wait "$pid"
+    echo "run-reviewer: the dashboard stopped (exit $?), restarting in 10 s" >&2
+    pid=
+  fi
+  sleep 10 &
+  wait $!
+done

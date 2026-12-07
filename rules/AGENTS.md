@@ -33,6 +33,25 @@ They are mounted read-only from the stack repository: change them there, not her
 - Keep the `Co-Authored-By` trailer your tool adds to commits.
 - Before pushing, run the repository's lint and tests; if they fail, say so instead of pushing.
 
+# Code review before pushing (pr-review)
+
+- Before every push, commit your work and run `pr-review` in the repository. It reviews the committed `HEAD`
+  against the base branch (the pull request's base, else the default branch; `pr-review <base>` names it).
+  Uncommitted changes are not reviewed.
+- It sends the branch over SSH to a separate review server, already set up for you. A run takes a few
+  minutes: wait for it to finish, do not interrupt it. It prints progress, then the report, ending with
+  `VERDICT: APPROVE` or `VERDICT: REQUEST_CHANGES`; the exit code is 0 only on `APPROVE`.
+- Push only when the review of the current `HEAD` is `APPROVE`. On `REQUEST_CHANGES`, fix every item under
+  "Blokujące", commit, and run `pr-review` again (the next review is incremental and rechecks those items).
+  Suggestions ("Sugestie") are optional; mention the ones you left in your summary. A new commit needs a new
+  review before it is pushed.
+- If you believe a blocking item is wrong, do not push around it: explain why in your summary and ask the
+  user.
+- The server does not run lint or tests for you: run them yourself as described under Git.
+- If `pr-review` fails (connection, refusal, no verdict), report its last lines and do not push. Do not change
+  `~/.ssh`, the `pr-review.remote` git setting or `PR_REVIEW_*` variables to get around it.
+- Include the verdict in your summary.
+
 # Pull requests
 
 - Open new pull requests as drafts (`gh pr create --draft`).
