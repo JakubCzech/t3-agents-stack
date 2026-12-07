@@ -50,7 +50,8 @@ They are mounted read-only from the stack repository: change them there, not her
   review before it is pushed.
 - If you believe a blocking item is wrong, do not push around it: explain why in your summary and ask the
   user.
-- The server does not run lint or tests for you: run them yourself as described under Git.
+- Depending on its settings the server also runs the repository's lint and tests (the report says whether it
+  did; a failure there blocks). Either way, run them yourself first as described under Git.
 - If `pr-review` fails (connection, refusal, no verdict), report its last lines and do not push. Do not change
   `~/.ssh`, the `pr-review.remote` git setting or `PR_REVIEW_*` variables to get around it.
 - Include the verdict in your summary.
