@@ -10,9 +10,16 @@ services:
     container_name: reviewer
     hostname: reviewer
     restart: unless-stopped
-    init: false                      # tini is the image entrypoint; the default command keeps it running
+    init: false                      # tini is the image entrypoint
+    # keeps the container running and serves the pr-review dashboard (reviewer/bin/run-reviewer)
+    command: ["/usr/local/lib/reviewer/run-reviewer"]
+    ports:
+      # the dashboard; only this host by default, set DASHBOARD_BIND (e.g. a VPN address) to open it there
+      - "${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8765}:8765"
     environment:
       TZ: ${TZ:-Europe/Warsaw}
+      REVIEWER_IP: ${REVIEWER_IP:-172.30.0.10}
+      DASHBOARD_PUBLIC: ${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8765}
       PR_REVIEW_REPO: ${PR_REVIEW_REPO:-}
       AWS_REGION: ${AWS_REGION:-eu-central-1}
       PR_REVIEW_BEDROCK_REGION: ${PR_REVIEW_BEDROCK_REGION:-eu-central-1}

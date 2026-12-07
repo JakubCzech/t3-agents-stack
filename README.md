@@ -90,6 +90,16 @@ cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
 ./agentctl reviewer exec claude auth login
 ./agentctl reviewer exec codex login --device-auth
 ```
+The container's main process serves the pr-review dashboard (`reviewer/bin/run-reviewer`, restarted when it
+stops, waiting until pr-review is installed). It is published on `DASHBOARD_BIND:DASHBOARD_PORT` from
+`reviewer/reviewer.env`, by default `127.0.0.1:8765` (this host only); set `DASHBOARD_BIND` to the host's VPN
+address to open it there (plain HTTP: never a public address), then `./agentctl reviewer up -d`. On a host
+with ufw, a published port is reached through Docker's own rules, so filter who may reach it before it
+(VPN peers, a firewall in `DOCKER-USER`). The address with the access key:
+```sh
+./agentctl reviewer exec sh -c 'pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC"'
+```
+
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
 firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
