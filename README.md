@@ -103,8 +103,10 @@ iptables -N DOCKER-USER 2>/dev/null || true   # Docker creates the chain only wh
 iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
 iptables -I DOCKER-USER -i br-reviewer -s 172.30.0.10 -d 169.254.169.254 -j RETURN   # inserted above the DROP
 ```
-These rules do not survive a reboot: load them from a oneshot unit that runs before Docker, and make
-`docker.service` require it (`Requires=` and `After=` in a drop-in), so no container starts when loading fails.
+These rules do not survive a reboot: load them from a oneshot unit (`RemainAfterExit=yes`, a script with `set -e`)
+that runs before Docker, and make `docker.service` require it (`Requires=` and `After=` in a drop-in), so no
+container starts when loading fails. The example is for Docker's iptables backend and IPv4; with IPv6 on the bridges
+block the IPv6 metadata endpoint (`fd00:ec2::254`) the same way with `ip6tables`.
 
 Bedrock with an access key (hosts without an instance role): create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
 models (ideally limited to this host's IP) and stream it into the container, so the secret is never shown:
