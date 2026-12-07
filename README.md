@@ -87,7 +87,8 @@ Details: [package-index/README.md](package-index/README.md). Agents never get th
 Services with their own certificate authority (e.g. an MCP server on the VPN) need it trusted by every tool.
 Every instance mounts `EXTRA_CA_DIR` (default `./extra-ca`, an empty `ca.pem`) read-only as `/etc/agents-ca`;
 Node tools add `ca.pem` through `NODE_EXTRA_CA_CERTS`, the others find it through
-`SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca`. Details: [extra-ca/README.md](extra-ca/README.md).
+`SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca` (OpenSSL clients need the hash links of `openssl rehash <dir>`).
+Details: [extra-ca/README.md](extra-ca/README.md).
 
 ## Reviewer (pr-review)
 A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own

@@ -5,9 +5,15 @@
 The agents' tools trust the certificates in `ca.pem` there in addition to the system ones:
 
 - Node tools (Claude Code, Copilot CLI, T3) through `NODE_EXTRA_CA_CERTS=/etc/agents-ca/ca.pem`;
-- tools with their own TLS stack (Grok, Codex) through `SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca`, which keeps
-  the system directory first.
+- everything that reads the system store through `SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca` (system directory
+  first): Grok and Codex read every certificate file there, OpenSSL clients (curl, git, Python) only files named
+  after the certificate's subject hash (`<hash>.0`).
 
-`ca.pem` here is empty, so nothing is added. To add CAs, point `EXTRA_CA_DIR` in `instances/<name>.env` at a
-directory with a `ca.pem` holding them (PEM, public certificates only, never keys), then
-`./agentctl <name> up -d --force-recreate`. Check each CA's fingerprint over a trusted channel before adding it.
+`ca.pem` here is empty, so nothing is added. To add CAs (PEM, public certificates only, never keys; check each
+fingerprint over a trusted channel first), point `EXTRA_CA_DIR` in `instances/<name>.env` at a directory with:
+
+- `ca.pem`: all of them, for Node;
+- each CA in a file of its own (with one CA, `ca.pem` is that file) and the hash links next to them, which
+  `openssl rehash <dir>` creates (rerun it after every change);
+
+then `./agentctl <name> up -d --force-recreate`.
