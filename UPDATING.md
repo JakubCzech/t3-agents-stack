@@ -1,7 +1,7 @@
 # Updating T3 Code and the agent CLIs
 
 Requires `docker`, `git` and `jq` on the host. All instances share one image (`agents:latest`). Versions are pinned as defaults in
-`compose.yml` (`T3_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `GROK_VERSION`).
+`compose.yml` (`T3_VERSION`, `CLAUDE_CODE_VERSION`, `CODEX_VERSION`, `GROK_VERSION`, `COPILOT_VERSION`).
 Do not override versions in `instances/*.env`: the image tag is shared, so the last build would win.
 
 Logins, GitHub keys, T3 state/pairings live in the `agents-<name>-home` volumes and projects in
@@ -13,13 +13,14 @@ Logins, GitHub keys, T3 state/pairings live in the `agents-<name>-home` volumes 
 cd ~/agents
 grep -E '_VERSION:-' compose.yml
 docker run --rm node:lts-bookworm-slim sh -c \
-  'for p in t3 @anthropic-ai/claude-code @openai/codex @xai-official/grok; do echo "$p $(npm view $p version)"; done'
+  'for p in t3 @anthropic-ai/claude-code @openai/codex @xai-official/grok @github/copilot; do echo "$p $(npm view $p version)"; done'
 ```
 Before bumping, skim the release notes:
 - T3 Code: https://github.com/pingdotgg/t3code/releases
 - Claude Code: https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md
 - Codex: https://github.com/openai/codex/releases
 - Grok: `@xai-official/grok` on npm (check the scope: look-alike packages exist)
+- Copilot CLI: https://github.com/github/copilot-cli/releases (`@github/copilot` on npm)
 
 Toolchain (bump less often; versions and SHA-256 sums are build args in `compose.yml`):
 ```sh
@@ -60,7 +61,7 @@ On first start T3 downloads its runtime for the new version into the volume (10-
 
 ## 5. Verify (per instance)
 ```sh
-./agentctl work exec sh -ec 't3 --version; claude --version; codex --version; grok --version
+./agentctl work exec sh -ec 't3 --version; claude --version; codex --version; grok --version; copilot --version
   python3 --version; pip3 --version; uv --version; bun --version; pre-commit --version
   shellcheck --version; actionlint -version; yq --version; aws --version
   python3 -c "import sys; assert sys.version_info >= (3, 13), sys.version"
