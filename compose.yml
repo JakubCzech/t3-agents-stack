@@ -77,6 +77,14 @@ services:
     cap_drop:
       - ALL
 
+networks:
+  # The instance's own network. AGENTS_SUBNET pins its address range for host rules that name it (e.g. ufw
+  # letting the agents reach the host's sshd for remote reviews); unset, Docker picks one. One range per instance.
+  default:
+    ipam:
+      config:
+        - subnet: ${AGENTS_SUBNET:-}
+
 volumes:
   home:
     name: agents-${INSTANCE}-home
