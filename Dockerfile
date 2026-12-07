@@ -7,6 +7,7 @@ ARG T3_VERSION=0.1.14
 ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG GROK_VERSION=1.0.104
+ARG COPILOT_VERSION=1.0.121
 ARG PYTHON_VERSION=3.13
 ARG PRE_COMMIT_VERSION=4.7.0
 ARG BUN_VERSION=1.4.5
@@ -23,7 +24,7 @@ ARG USER_GID=100
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client gnupg less procps jq ripgrep unzip \
-      python3 build-essential tini shellcheck \
+      python3 build-essential tini shellcheck libssl3 \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -73,6 +74,7 @@ RUN npm install -g \
       @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
       @openai/codex@${CODEX_VERSION} \
       @xai-official/grok@${GROK_VERSION} \
+      @github/copilot@${COPILOT_VERSION} \
  && npm cache clean --force
 
 # Non-root user matching host user "dev" (uid 1001, gid 100)

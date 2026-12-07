@@ -11,6 +11,7 @@ services:
         CLAUDE_CODE_VERSION: ${CLAUDE_CODE_VERSION:-2.1.337}
         CODEX_VERSION: ${CODEX_VERSION:-0.174.0}
         GROK_VERSION: ${GROK_VERSION:-1.0.104}
+        COPILOT_VERSION: ${COPILOT_VERSION:-1.0.121}
         UV_VERSION: ${UV_VERSION:-0.13.13}
         PYTHON_VERSION: ${PYTHON_VERSION:-3.13}
         PRE_COMMIT_VERSION: ${PRE_COMMIT_VERSION:-4.7.0}
@@ -33,7 +34,7 @@ services:
     volumes:
       - home:/home/dev                                   # CLI logins, T3 state, GitHub SSH key (per instance)
       - ${PROJECTS_DIR:-/home/dev/projects/${INSTANCE}}:/home/dev/projects
-      # Agent rules, read-only: Claude Code (and Grok, via its Claude compatibility) and Codex.
+      # Agent rules, read-only: Claude Code (and Grok, via its Claude compatibility), Codex and Copilot CLI.
       # create_host_path: false makes a missing RULES_FILE an error instead of an empty directory.
       - type: bind
         source: ${RULES_FILE:-./rules/AGENTS.md}
@@ -47,8 +48,18 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Copilot CLI reads AGENTS.md from the directories in COPILOT_CUSTOM_INSTRUCTIONS_DIRS. Outside the home
+      # volume on purpose: a mount into ~/.copilot would make Docker create that directory as root, and Copilot
+      # keeps its login and settings there.
+      - type: bind
+        source: ${RULES_FILE:-./rules/AGENTS.md}
+        target: /etc/agents-rules/AGENTS.md
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       TZ: ${TZ:-Europe/Warsaw}
+      COPILOT_CUSTOM_INSTRUCTIONS_DIRS: /etc/agents-rules
     mem_limit: ${MEM_LIMIT:-8g}
     cpus: ${CPUS:-6}
     pids_limit: 4096

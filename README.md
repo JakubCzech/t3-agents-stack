@@ -1,6 +1,6 @@
 # Agents stacks
 
-One container per instance with T3 Code, Claude Code, Codex and Grok CLI, plus a dev toolchain
+One container per instance with T3 Code, Claude Code, Codex, Grok CLI and GitHub Copilot CLI, plus a dev toolchain
 (Python 3.13 via uv, pre-commit, Node + bun, shellcheck, actionlint, yq, AWS CLI without credentials). amd64 only.
 Each instance has its own logins, GitHub SSH key, T3 state (volume `agents-<name>-home`),
 projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.8.0.1`).
@@ -12,7 +12,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
-| `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
+| `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex), and as `/etc/agents-rules/AGENTS.md` for Copilot CLI (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`) |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 | `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
 
@@ -32,6 +32,7 @@ sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
 ./agentctl priv exec claude auth login
 ./agentctl priv exec codex login --device-auth
 ./agentctl priv exec grok login --device-auth
+./agentctl priv exec copilot login --device-code   # needs a Copilot subscription; the token is kept in ~/.copilot
 ./agentctl priv exec cat /home/dev/.ssh/id_ed25519.pub   # after creating it, add to GitHub
 ./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
 ./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
@@ -52,7 +53,7 @@ Inside a new instance create its GitHub key once:
 See [UPDATING.md](UPDATING.md).
 
 ## Agent rules
-`rules/AGENTS.md` is the single rule file for Claude Code, Codex and Grok in every instance.
+`rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok and Copilot CLI in every instance.
 Edit it here (or `git pull`), then recreate each instance so the new file is mounted:
 `./agentctl <name> up -d --force-recreate` (no rebuild needed; running agent sessions are interrupted).
 An instance can use its own file by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`;
@@ -70,6 +71,8 @@ docker exec agents-<name> sh -c 'touch ~/.claude/.w ~/.codex/.w && rm ~/.claude/
 ```
 Later changes to the rules only need `up -d --force-recreate`.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
+Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also has an ACP agent provider
+(driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
 
 ## Reviewer (pr-review)
 A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own
