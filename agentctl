@@ -5,13 +5,15 @@
 #   ./agentctl <name> <compose args...>   e.g. up -d --build | ps | logs -f | down
 #   ./agentctl <name> exec <cmd...>       run a command in the instance (interactive)
 #   ./agentctl <name> pair [label]        print a T3 pairing token/QR (valid 5 min)
+#   ./agentctl reviewer <compose args...> the pr-review container (settings: reviewer/reviewer.env)
+#   ./agentctl reviewer exec <cmd...>     run a command in the reviewer container (interactive)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
 die() { echo "error: $*" >&2; exit 1; }
 
 case "${1:-}" in
-  ""|-h|--help) sed -n "2,8p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
+  ""|-h|--help) sed -n "2,10p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
   list)
     for f in instances/*.env; do
       [ -e "$f" ] || continue
@@ -20,10 +22,15 @@ case "${1:-}" in
       s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}")
       printf "%-12s port %-6s %s\n" "$n" "$p" "${s:-not created}"
     done
+    if [ -f reviewer/reviewer.env ]; then
+      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}")
+      printf "%-12s %-11s %s\n" "reviewer" "" "${s:-not created}"
+    fi
     exit 0 ;;
   new)
     name=${2:-}; port=${3:-}
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name must match [a-z0-9-]"
+    [ "$name" != reviewer ] || die "\"reviewer\" is reserved for the pr-review container"
     [[ "$port" =~ ^[0-9]+$ ]] || die "port required"
     [ -e "instances/$name.env" ] && die "instances/$name.env already exists"
     grep -l "^T3_PORT=$port\$" instances/*.env 2>/dev/null && die "port $port already used"
@@ -35,6 +42,30 @@ case "${1:-}" in
     echo "next: sudo ufw allow in on wg0 to any port $port proto tcp comment \"T3 $name via VPN\""
     echo "      ./agentctl $name up -d"
     exit 0 ;;
+  reviewer)
+    # An agents instance created as "reviewer" before the name was reserved keeps working as before
+    # (handled below). With both configured the name is ambiguous: refuse rather than guess, so that
+    # e.g. a login meant for the reviewer never lands in the agents' home.
+    if [ -e instances/reviewer.env ] && [ -e reviewer/reviewer.env ]; then
+      die "\"reviewer\" is both an agents instance and the reviewer container; rename the instance first. Meanwhile:
+  agents instance:     docker compose --env-file instances/reviewer.env <args> / docker exec -it agents-reviewer <cmd>
+  reviewer container:  docker compose --env-file reviewer/reviewer.env -f reviewer/compose.yml <args> / docker exec -it reviewer <cmd>"
+    fi
+    [ -e instances/reviewer.env ] || {
+    shift
+    env=reviewer/reviewer.env
+    [ -f "$env" ] || die "create $env from reviewer/reviewer.env.template first"
+    dc=(docker compose --env-file "$env" -f reviewer/compose.yml)
+    case "${1:-}" in
+      exec) shift; exec docker exec -it reviewer "$@" ;;
+      up|create)
+        image=$("${dc[@]}" config --images) || die "cannot read the reviewer compose configuration"
+        docker image inspect "$image" >/dev/null 2>&1 \
+          || die "image $image is missing: build it first with ./agentctl <instance> build"
+        exec "${dc[@]}" "$@" ;;
+      *) exec "${dc[@]}" "$@" ;;
+    esac
+    } ;;
 esac
 
 name=$1; shift
