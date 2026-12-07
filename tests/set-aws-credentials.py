@@ -4,6 +4,7 @@ the secret is stored with mode 0600 and never appears in what the terminal shows
 import os
 import pathlib
 import pty
+import select
 import stat
 import subprocess
 import sys
@@ -16,25 +17,41 @@ fails = 0
 
 
 def at_terminal(home, lines):
-    """runs the script at a pseudo-terminal, typing `lines` as they are asked for; returns what it showed"""
+    """runs the script at a pseudo-terminal and types each of `lines` once a prompt ending in "): " has
+    appeared (waiting at most 10 s for each); returns everything the terminal showed"""
     pid, fd = pty.fork()
     if pid == 0:
-        os.environ["HOME"] = home
-        os.execv("/bin/bash", ["bash", str(SCRIPT)])
-    shown = b""
-    for line in lines:
-        time.sleep(0.3)
-        shown += os.read(fd, 4096)
-        os.write(fd, line.encode() + b"\n")
-    deadline = time.time() + 10
-    while time.time() < deadline:
         try:
-            chunk = os.read(fd, 4096)
-        except OSError:
-            break
-        if not chunk:
-            break
-        shown += chunk
+            os.environ["HOME"] = home
+            os.execv("/bin/bash", ["bash", str(SCRIPT)])
+        finally:
+            os._exit(127)
+    shown = b""
+
+    def read_until(done, timeout=10):
+        nonlocal shown
+        deadline = time.time() + timeout
+        while not done() and time.time() < deadline:
+            ready, _, _ = select.select([fd], [], [], max(0.0, deadline - time.time()))
+            if not ready:
+                break
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                return
+            if not chunk:
+                return
+            shown += chunk
+
+    for line in lines:
+        prompts = shown.count(b"): ")
+        read_until(lambda: shown.count(b"): ") > prompts)
+        os.write(fd, line.encode() + b"\n")
+    read_until(lambda: False)  # the rest, until the script ends (EOF) or 10 s pass
+    try:
+        os.kill(pid, 9)
+    except ProcessLookupError:
+        pass
     os.waitpid(pid, 0)
     return shown.decode(errors="replace")
 
