@@ -65,10 +65,20 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Extra CA certificates, read-only (extra-ca/README.md): ca.pem is trusted besides the system CAs.
+      # The default directory's ca.pem is empty.
+      - type: bind
+        source: ${EXTRA_CA_DIR:-./extra-ca}
+        target: /etc/agents-ca
+        read_only: true
+        bind:
+          create_host_path: false
     environment:
       TZ: ${TZ:-Europe/Warsaw}
       COPILOT_CUSTOM_INSTRUCTIONS_DIRS: /etc/agents-rules
       XDG_CONFIG_DIRS: /etc/package-index:/etc/xdg   # pip and uv read their system configuration here
+      NODE_EXTRA_CA_CERTS: /etc/agents-ca/ca.pem     # Node tools: in addition to their bundled CAs
+      SSL_CERT_DIR: /etc/ssl/certs:/etc/agents-ca    # tools on the system store (Grok, Codex): system CAs first
     mem_limit: ${MEM_LIMIT:-8g}
     cpus: ${CPUS:-6}
     pids_limit: 4096
