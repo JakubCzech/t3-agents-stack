@@ -13,6 +13,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `instances/example.env.template` | Template for new instances |
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `package-index/` | Default (empty) package index settings; `PACKAGE_INDEX_DIR` points an instance at a private index |
+| `extra-ca/` | Default (empty) extra CA certificates; `EXTRA_CA_DIR` adds private CAs (e.g. an MCP server's) |
 | `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex), and as `/etc/agents-rules/AGENTS.md` for Copilot CLI (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`) |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 | `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
@@ -81,6 +82,12 @@ Every instance mounts `PACKAGE_INDEX_DIR` (default `./package-index`, empty: PyP
 writes `pip/pip.conf` and `uv/uv.toml` there (the index, with a short-lived token in its URL) and renews them
 in place, so no restart is needed after the first `./agentctl <name> up -d --force-recreate`.
 Details: [package-index/README.md](package-index/README.md). Agents never get the credentials that mint the token.
+
+## Private CAs
+Services with their own certificate authority (e.g. an MCP server on the VPN) need it trusted by every tool.
+Every instance mounts `EXTRA_CA_DIR` (default `./extra-ca`, an empty `ca.pem`) read-only as `/etc/agents-ca`;
+Node tools add `ca.pem` through `NODE_EXTRA_CA_CERTS`, the others find it through
+`SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca`. Details: [extra-ca/README.md](extra-ca/README.md).
 
 ## Reviewer (pr-review)
 A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own
