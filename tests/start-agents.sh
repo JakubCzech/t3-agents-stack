@@ -43,10 +43,11 @@ check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
 check "missing rules: a warning, and the command still runs" \
   'HOME=$home AGENTS_RULES=$work/none "$script" sh -c "echo started" >"$work/out" 2>&1 && grep -q "missing" "$work/out" && grep -qx started "$work/out"'
-chmod 500 "$home/.codex" && rm -f "$work/ran"
+# A file where the directory should be: the link cannot be made (also as root, unlike a chmod).
+mv "$home/.codex" "$work/codex" && : >"$home/.codex" && rm -f "$work/ran"
 check "a link that cannot be made does not stop the command" \
-  'ln -sfn /elsewhere2 "$home/.codex/AGENTS.md" 2>/dev/null; chmod 500 "$home/.codex"; run touch "$work/ran"; [ -e "$work/ran" ]'
-chmod 700 "$home/.codex"
+  'run touch "$work/ran"; [ -e "$work/ran" ] && grep -q "cannot create $home/.codex" "$work/out" && [ -L "$home/.claude/CLAUDE.md" ]'
+rm "$home/.codex" && mv "$work/codex" "$home/.codex"
 check "no command: exit 2" '! run && grep -q "no command" "$work/out"'
 
 [ "$fails" = 0 ] && echo "all cases passed" || { echo "$fails case(s) failed"; exit 1; }
