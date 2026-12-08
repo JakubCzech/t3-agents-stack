@@ -27,33 +27,28 @@ services:
     hostname: agents-${INSTANCE}
     restart: unless-stopped
     init: false            # tini is the image entrypoint
-    command: ["t3", "serve", "--mode", "web", "--host", "0.0.0.0", "--port", "3773", "--no-browser", "/home/dev/projects"]
+    # start-agents links the rules and skills into the home volume (bin/start-agents), then runs T3
+    command: ["/usr/local/lib/agents/start-agents",
+              "t3", "serve", "--mode", "web", "--host", "0.0.0.0", "--port", "3773", "--no-browser", "/home/dev/projects"]
     ports:
       # Published only on the WireGuard address: reachable from VPN peers, not from the internet
       - "${BIND_IP:-10.8.0.1}:${T3_PORT:?set T3_PORT}:3773"
     volumes:
       - home:/home/dev                                   # CLI logins, T3 state, GitHub SSH key (per instance)
       - ${PROJECTS_DIR:-/home/dev/projects/${INSTANCE}}:/home/dev/projects
-      # Agent rules, read-only: Claude Code (and Grok, via its Claude compatibility), Codex and Copilot CLI.
-      # create_host_path: false makes a missing RULES_FILE an error instead of an empty directory.
+      # Agent rules, read-only: the directory with AGENTS.md, for Claude Code and Grok (~/.claude/CLAUDE.md),
+      # Codex (~/.codex/AGENTS.md), both links made by start-agents, and Copilot CLI (COPILOT_CUSTOM_INSTRUCTIONS_DIRS).
+      # A directory, not the file: an edited or pulled AGENTS.md reaches running agents without a restart.
+      # create_host_path: false makes a missing RULES_DIR an error instead of an empty directory.
       - type: bind
-        source: ${RULES_FILE:-./rules/AGENTS.md}
-        target: /home/dev/.claude/CLAUDE.md
+        source: ${RULES_DIR:-./rules}
+        target: /etc/agents-rules
         read_only: true
         bind:
           create_host_path: false
       - type: bind
-        source: ${RULES_FILE:-./rules/AGENTS.md}
-        target: /home/dev/.codex/AGENTS.md
-        read_only: true
-        bind:
-          create_host_path: false
-      # Copilot CLI reads AGENTS.md from the directories in COPILOT_CUSTOM_INSTRUCTIONS_DIRS. Outside the home
-      # volume on purpose: a mount into ~/.copilot would make Docker create that directory as root, and Copilot
-      # keeps its login and settings there.
-      - type: bind
-        source: ${RULES_FILE:-./rules/AGENTS.md}
-        target: /etc/agents-rules/AGENTS.md
+        source: ./bin
+        target: /usr/local/lib/agents
         read_only: true
         bind:
           create_host_path: false

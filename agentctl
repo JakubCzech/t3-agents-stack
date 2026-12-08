@@ -97,9 +97,12 @@ case "${1:-}" in
     # A compose.yml without the rule mount (e.g. after a rollback) needs no rule file.
     command -v jq >/dev/null || die "jq is required (apt install jq)"
     rules=$("${dc[@]}" config --format json \
-      | jq -r '.services.agents.volumes[] | select(.target == "/home/dev/.claude/CLAUDE.md") | .source') \
+      | jq -r '.services.agents.volumes[] | select(.target == "/etc/agents-rules") | .source') \
       || die "cannot read the compose configuration"
-    if [ -n "$rules" ] && [ ! -f "$rules" ]; then die "RULES_FILE is not a regular file: $rules"; fi
+    if grep -qE '^[[:space:]]*(export[[:space:]]+)?RULES_FILE[[:space:]]*=' "$env"; then
+      die "RULES_FILE is replaced by RULES_DIR (a directory with AGENTS.md) in $env: see README, Agent rules"
+    fi
+    if [ -n "$rules" ] && [ ! -f "$rules/AGENTS.md" ]; then die "RULES_DIR has no AGENTS.md: $rules"; fi
     exec "${dc[@]}" "$@" ;;
   *) exec "${dc[@]}" "$@" ;;
 esac
