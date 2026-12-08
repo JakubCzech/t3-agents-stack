@@ -24,6 +24,7 @@ link() {  # link <target> <path>
     if [ -s "$path" ]; then
       local keep
       keep="$path.local-$(date +%Y%m%d-%H%M%S)"
+      [ ! -e "$keep" ] || keep="$keep-$$"
       mv "$path" "$keep" || { warn "cannot move $path aside"; return; }
       warn "kept the previous $path as $keep"
     else

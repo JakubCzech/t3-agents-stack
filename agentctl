@@ -99,7 +99,7 @@ case "${1:-}" in
     rules=$("${dc[@]}" config --format json \
       | jq -r '.services.agents.volumes[] | select(.target == "/etc/agents-rules") | .source') \
       || die "cannot read the compose configuration"
-    if grep -qE "^RULES_FILE=" "$env"; then
+    if grep -qE '^[[:space:]]*(export[[:space:]]+)?RULES_FILE[[:space:]]*=' "$env"; then
       die "RULES_FILE is replaced by RULES_DIR (a directory with AGENTS.md) in $env: see README, Agent rules"
     fi
     if [ -n "$rules" ] && [ ! -f "$rules/AGENTS.md" ]; then die "RULES_DIR has no AGENTS.md: $rules"; fi

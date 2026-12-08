@@ -33,6 +33,9 @@ check "an empty file (an old mount point) is replaced without a copy" \
 rm "$home/.claude/CLAUDE.md" && echo "my own rules" >"$home/.claude/CLAUDE.md"
 check "a file with content is kept as .local-<date> and replaced by the link" \
   'run true && [ -L "$home/.claude/CLAUDE.md" ] && grep -qx "my own rules" "$home"/.claude/CLAUDE.md.local-* && grep -q "kept the previous" "$work/out"'
+rm "$home/.claude/CLAUDE.md" && echo "more rules" >"$home/.claude/CLAUDE.md"
+check "a second kept file in the same second does not overwrite the first" \
+  'run true && [ "$(cat "$home"/.claude/CLAUDE.md.local-* | sort | tr "\n" " ")" = "more rules my own rules " ]'
 ln -sfn /elsewhere "$home/.codex/AGENTS.md"
 check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home/.codex/AGENTS.md")" = "$work/rules/AGENTS.md" ]'
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
