@@ -1,7 +1,7 @@
 # Agents stacks
 
 One container per instance with T3 Code, Claude Code, Codex, Grok CLI and GitHub Copilot CLI, plus a dev toolchain
-(Python 3.13 via uv, pre-commit, Node + bun, shellcheck, actionlint, yq, AWS CLI without credentials). amd64 only.
+(Python 3.13 via uv, pre-commit, pylint, Node + bun, shellcheck, actionlint, yq, AWS CLI without credentials). amd64 only.
 Each instance has its own logins, GitHub SSH key, T3 state (volume `agents-<name>-home`),
 projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.8.0.1`).
 
