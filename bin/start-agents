@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# The agents container's main process: links what the tools read from the home volume to the shared,
+# read-only files, then runs the given command (T3). Links instead of file mounts, so a change to the rules
+# (git pull on the host) reaches running agents at once: a file mount keeps the replaced file.
+#   ~/.claude/CLAUDE.md      -> /etc/agents-rules/AGENTS.md   Claude Code, Grok (Claude compatibility)
+#   ~/.codex/AGENTS.md       -> /etc/agents-rules/AGENTS.md   Codex (Copilot CLI reads /etc/agents-rules directly)
+#   ~/.agents/skills/synced  -> ~/.claude/skills/synced       skills Claude Code syncs, for Codex, Copilot, Grok
+# A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
+# is left alone with a warning. Linking never stops the container: a failure is reported and T3 starts anyway.
+set -uo pipefail
+
+rules=${AGENTS_RULES:-/etc/agents-rules/AGENTS.md}
+home=${HOME:-/home/dev}
+
+warn() { echo "start-agents: $*" >&2; }
+link() {  # link <target> <path>
+  local target=$1 path=$2
+  mkdir -p "$(dirname "$path")" || { warn "cannot create $(dirname "$path")"; return; }
+  if [ -L "$path" ]; then
+    [ "$(readlink "$path")" = "$target" ] && return
+  elif [ -d "$path" ]; then
+    warn "$path is a directory, not linked to $target"; return
+  elif [ -e "$path" ]; then
+    if [ -s "$path" ]; then
+      local keep
+      keep="$path.local-$(date +%Y%m%d-%H%M%S)"
+      mv "$path" "$keep" || { warn "cannot move $path aside"; return; }
+      warn "kept the previous $path as $keep"
+    else
+      rm -f "$path" || { warn "cannot replace the empty $path"; return; }
+    fi
+  fi
+  ln -sfn "$target" "$path" || warn "cannot link $path to $target"
+}
+
+[ -f "$rules" ] || warn "$rules is missing: the agents have no rules"
+link "$rules" "$home/.claude/CLAUDE.md"
+link "$rules" "$home/.codex/AGENTS.md"
+link ../../.claude/skills/synced "$home/.agents/skills/synced"
+
+[ "$#" -gt 0 ] || { warn "no command given"; exit 2; }
+exec "$@"

@@ -14,9 +14,10 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `package-index/` | Default (empty) package index settings; `PACKAGE_INDEX_DIR` points an instance at a private index |
 | `extra-ca/` | Default (empty) extra CA certificates; `EXTRA_CA_DIR` adds private CAs (e.g. an MCP server's) |
-| `rules/AGENTS.md` | Rules for all agents, mounted read-only as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex), and as `/etc/agents-rules/AGENTS.md` for Copilot CLI (`COPILOT_CUSTOM_INSTRUCTIONS_DIRS`) |
+| `rules/AGENTS.md` | Rules for all agents: `rules/` mounted read-only as `/etc/agents-rules` (Copilot CLI), linked as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
+| `bin/start-agents` | The agents container's main process: links rules and skills into the home volume, then runs T3 |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
-| `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
+| `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `start-agents.sh` (links in a temporary home), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
 
 ## Usage
 ```sh
@@ -56,22 +57,20 @@ See [UPDATING.md](UPDATING.md).
 
 ## Agent rules
 `rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok and Copilot CLI in every instance.
-Edit it here (or `git pull`), then recreate each instance so the new file is mounted:
-`./agentctl <name> up -d --force-recreate` (no rebuild needed; running agent sessions are interrupted).
-An instance can use its own file by setting `RULES_FILE=/path/to/rules.md` in `instances/<name>.env`;
-`agentctl up` refuses to start if that path is not a regular file.
-The mounts hide any `~/.claude/CLAUDE.md` or `~/.codex/AGENTS.md` already in an instance's home volume:
-move rules you still need into the file `RULES_FILE` points to before updating.
+The `rules/` directory is mounted read-only as `/etc/agents-rules` (Copilot CLI reads it there); at start the
+container's main process (`bin/start-agents`) links `~/.claude/CLAUDE.md` (Claude Code, Grok) and
+`~/.codex/AGENTS.md` (Codex) to it. Edit the file here or `git pull`: running agents see the new rules at once,
+no restart needed (a new session or a tool's next read of the file picks them up).
+An instance can use its own rules by setting `RULES_DIR=/path/to/dir` (a directory with `AGENTS.md`) in
+`instances/<name>.env`; `agentctl up` refuses to start if it has no `AGENTS.md`, or if the old `RULES_FILE`
+setting is still there.
+A real file already at one of the linked paths in an instance's home volume is kept as `<name>.local-<date>`
+(nothing is deleted); move rules you still need into `AGENTS.md`.
 
-First deployment of the rule mounts to an instance that already exists: its home volume may lack
-`~/.claude` or `~/.codex`, and Docker would create them as root for the mounts. Create them as `dev`
-before recreating, then rebuild the shared image (new instances get the directories from it):
-```sh
-docker exec agents-<name> mkdir -p /home/dev/.claude /home/dev/.codex
-docker exec agents-<name> sh -c 'touch ~/.claude/.w ~/.codex/.w && rm ~/.claude/.w ~/.codex/.w'
-./agentctl <name> up -d --build --force-recreate
-```
-Later changes to the rules only need `up -d --force-recreate`.
+`start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
+from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok).
+Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
+`./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
 Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also has an ACP agent provider
 (driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
