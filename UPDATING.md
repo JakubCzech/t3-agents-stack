@@ -31,6 +31,7 @@ gh api repos/mikefarah/yq/releases/latest --jq '.tag_name | ltrimstr("v")'      
 gh api 'repos/aws/aws-cli/tags?per_page=30' --jq '[.[].name|select(startswith("2."))][0]'   # AWSCLI_VERSION
 docker run --rm node:lts-bookworm-slim npm view bun version                       # BUN_VERSION
 docker run --rm agents:latest pip index versions pre-commit                       # PRE_COMMIT_VERSION
+docker run --rm agents:latest pip index versions pylint                           # PYLINT_VERSION
 ```
 New checksums (never copy them from anywhere but the official release):
 ```sh

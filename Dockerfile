@@ -10,6 +10,7 @@ ARG GROK_VERSION=1.0.104
 ARG COPILOT_VERSION=1.0.121
 ARG PYTHON_VERSION=3.13
 ARG PRE_COMMIT_VERSION=4.7.0
+ARG PYLINT_VERSION=4.1.5
 ARG BUN_VERSION=1.4.5
 ARG ACTIONLINT_VERSION=1.7.12
 ARG ACTIONLINT_SHA256=8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
@@ -32,7 +33,8 @@ RUN apt-get update \
  && apt-get update && apt-get install -y --no-install-recommends gh \
  && rm -rf /var/lib/apt/lists/*
 
-# Python toolchain: uv, managed Python (default python3, pip/pip3) and pre-commit.
+# Python toolchain: uv, managed Python (default python3, pip/pip3), pre-commit and pylint (repos whose
+# pre-commit runs pylint as a `language: system` hook need it on PATH).
 # The shared install lives read-only under /opt/uv; the directory variables are set for this
 # step only, so uv run as "dev" keeps its defaults in the home directory.
 COPY --from=uv /uv /uvx /usr/local/bin/
@@ -45,6 +47,7 @@ RUN export UV_PYTHON_INSTALL_DIR=/opt/uv/python UV_PYTHON_BIN_DIR=/usr/local/bin
  && printf '#!/bin/sh\nexec python3 -m pip "$@"\n' > /usr/local/bin/pip \
  && chmod 755 /usr/local/bin/pip && ln -sf pip /usr/local/bin/pip3 \
  && uv tool install pre-commit==${PRE_COMMIT_VERSION} \
+ && uv tool install pylint==${PYLINT_VERSION} \
  && chmod -R a+rX /opt/uv
 
 # CI linters (pinned, checksum-verified)
