@@ -21,11 +21,13 @@ ARG AWSCLI_SHA256=9308a3d27aa5f34985ed59ff79bfd29b5378d407eee9d507f86e8f8da5a179
 ARG USER_UID=1001
 ARG USER_GID=100
 
-# Base tooling for coding agents
+# Base tooling for coding agents. fonts-dejavu-core: tests that render PDFs with Polish text (harmony-logistics)
+# look for DejaVu, as CI runners and the services' images have it.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client gnupg less procps jq ripgrep unzip \
       python3 build-essential tini shellcheck libssl3 \
+      fonts-dejavu-core \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
