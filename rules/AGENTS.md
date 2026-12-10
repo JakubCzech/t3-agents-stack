@@ -1,6 +1,6 @@
 # Rules for agents in this stack
 
-These rules apply to every agent in the container (Claude Code, Codex, Grok, Copilot CLI).
+These rules apply to every agent in the container (Claude Code, Codex, Grok, Copilot CLI, Antigravity CLI).
 They are mounted read-only from the stack repository: change them there, not here.
 
 # Environment

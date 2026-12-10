@@ -1,6 +1,6 @@
 # Agents stacks
 
-One container per instance with T3 Code, Claude Code, Codex, Grok CLI and GitHub Copilot CLI, plus a dev toolchain
+One container per instance with T3 Code, Claude Code, Codex, Grok CLI, GitHub Copilot CLI and Antigravity CLI (`agy`), plus a dev toolchain
 (Python 3.13 via uv, pre-commit, pylint, Node + bun, shellcheck, actionlint, yq, AWS CLI without credentials). amd64 only.
 Each instance has its own logins, GitHub SSH key, T3 state (volume `agents-<name>-home`),
 projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.8.0.1`).
@@ -14,7 +14,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
 | `package-index/` | Default (empty) package index settings; `PACKAGE_INDEX_DIR` points an instance at a private index |
 | `extra-ca/` | Default (empty) extra CA certificates; `EXTRA_CA_DIR` adds private CAs (e.g. an MCP server's) |
-| `rules/AGENTS.md` | Rules for all agents: `rules/` mounted read-only as `/etc/agents-rules` (Copilot CLI), linked as `~/.claude/CLAUDE.md` (Claude Code, Grok) and `~/.codex/AGENTS.md` (Codex) |
+| `rules/AGENTS.md` | Rules for all agents: `rules/` mounted read-only as `/etc/agents-rules` (Copilot CLI), linked as `~/.claude/CLAUDE.md` (Claude Code, Grok), `~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Antigravity) |
 | `bin/start-agents` | The agents container's main process: links rules and skills into the home volume, then runs T3 |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 | `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `start-agents.sh` (links in a temporary home), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
@@ -36,6 +36,7 @@ sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
 ./agentctl priv exec codex login --device-auth
 ./agentctl priv exec grok login --device-auth
 ./agentctl priv exec copilot login --device-code   # needs a Copilot subscription; the token is kept in ~/.copilot
+./agentctl priv exec agy                            # Antigravity: prints a sign-in URL, paste the code back (see below)
 ./agentctl priv exec cat /home/dev/.ssh/id_ed25519.pub   # after creating it, add to GitHub
 ./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
 ./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
@@ -52,14 +53,21 @@ docker restart agents-<name>
 Inside a new instance create its GitHub key once:
 `ssh-keygen -t ed25519 -N "" -C agents-<name>@vps -f ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts`
 
+Antigravity CLI (`agy`) has no login subcommand: the first interactive `agy` prints an authorization URL; open
+it, sign in with the Google account and paste the code back. Settings and state live in `~/.gemini` (home volume).
+Google's docs keep the token in the OS keyring (Secret Service), which the container does not run; if sign-in
+fails with a keyring error, use an API key instead: `{"modelProvider": "gemini"}` in
+`~/.gemini/antigravity-cli/settings.json` plus `GEMINI_API_KEY` in the environment. Not tested in this image yet.
+Headless use: `agy -p "<prompt>" --model <model>` (`agy models` lists them). It is not a T3 provider.
+
 ## Updating
 See [UPDATING.md](UPDATING.md).
 
 ## Agent rules
-`rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok and Copilot CLI in every instance.
+`rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok, Copilot CLI and Antigravity CLI in every instance.
 The `rules/` directory is mounted read-only as `/etc/agents-rules` (Copilot CLI reads it there); at start the
-container's main process (`bin/start-agents`) links `~/.claude/CLAUDE.md` (Claude Code, Grok) and
-`~/.codex/AGENTS.md` (Codex) to it. Edit the file here or `git pull`: running agents see the new rules at once,
+container's main process (`bin/start-agents`) links `~/.claude/CLAUDE.md` (Claude Code, Grok),
+`~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Antigravity CLI) to it. Edit the file here or `git pull`: running agents see the new rules at once,
 no restart needed (a new session or a tool's next read of the file picks them up).
 An instance can use its own rules by setting `RULES_DIR=/path/to/dir` (a directory with `AGENTS.md`) in
 `instances/<name>.env`; `agentctl up` refuses to start if it has no `AGENTS.md`, or if the old `RULES_FILE`
@@ -68,7 +76,7 @@ A real file already at one of the linked paths in an instance's home volume is k
 (nothing is deleted); move rules you still need into `AGENTS.md`.
 
 `start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
-from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok).
+from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
