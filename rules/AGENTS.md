@@ -65,8 +65,20 @@ They are mounted read-only from the stack repository: change them there, not her
 - Poll for Copilot's review of the current head every 5 minutes (`gh pr view <PR> --json reviews`,
   `gh api repos/{owner}/{repo}/pulls/<PR>/comments`); stop after 60 minutes without a review and say so.
   Address its comments right away, push, and request the review again.
-- Mark a pull request ready for review (`gh pr ready <PR>`) only once Copilot's review of the current head
-  has no open issues. Never merge pull requests.
+- If Copilot does not review the current head within those 60 minutes, or cannot review it, have the pull
+  request reviewed locally by the two model families other than the author's, each on its own:
+  - Claude: always Claude Opus 5.5 (`claude -p --model claude-opus-5-5`), never another Claude model;
+  - OpenAI: the highest model available to Codex (`codex review -c model="<model>" --base <base branch>`);
+  - Grok: the highest model available to the Grok CLI (`grok -p --model <model>`).
+  So changes made by Claude are reviewed by OpenAI and Grok, changes made by OpenAI/Codex by Claude and
+  Grok, and changes made by Grok by Claude and OpenAI. Tell the author from the commits' `Co-Authored-By`
+  trailers, or from the conversation. When the commits since the last review come from two families, the
+  third reviews them alone.
+- The agent that changed the code then analyses the reviews itself: it fixes every finding it agrees with,
+  explains in the summary why it rejects any other, and names the reviewers and their models. Push the
+  fixes and repeat the reviews for the new head.
+- Mark a pull request ready for review (`gh pr ready <PR>`) only once Copilot's review of the current head,
+  or the local reviews that replaced it, have no open issues. Never merge pull requests.
 
 # Safety
 
