@@ -20,11 +20,12 @@ check "runs the given command (exec, its exit code)" 'run sh -c "echo started; e
 run true
 check "links ~/.claude/CLAUDE.md to the rules" '[ "$(readlink "$home/.claude/CLAUDE.md")" = "$work/rules/AGENTS.md" ]'
 check "links ~/.codex/AGENTS.md to the rules" '[ "$(readlink "$home/.codex/AGENTS.md")" = "$work/rules/AGENTS.md" ]'
+check "links ~/.gemini/GEMINI.md to the rules" '[ "$(readlink "$home/.gemini/GEMINI.md")" = "$work/rules/AGENTS.md" ]'
 check "links ~/.agents/skills/synced to the Claude skills" '[ "$(readlink "$home/.agents/skills/synced")" = ../../.claude/skills/synced ]'
 mkdir -p "$home/.claude/skills/synced/b/docx"
 check "the skills link resolves once Claude has synced" '[ -d "$home/.agents/skills/synced/b/docx" ]'
 echo "rules v2" >"$work/rules/AGENTS.md.new" && mv "$work/rules/AGENTS.md.new" "$work/rules/AGENTS.md"
-check "a replaced rules file is seen through the link" 'grep -qx "rules v2" "$home/.claude/CLAUDE.md" && grep -qx "rules v2" "$home/.codex/AGENTS.md"'
+check "a replaced rules file is seen through the link" 'grep -qx "rules v2" "$home/.claude/CLAUDE.md" && grep -qx "rules v2" "$home/.codex/AGENTS.md" && grep -qx "rules v2" "$home/.gemini/GEMINI.md"'
 check "a second run changes nothing and keeps no copies" 'run true && [ -z "$(ls -A "$home/.claude" | grep local-)" ] && [ ! -s "$work/out" ]'
 
 rm "$home/.codex/AGENTS.md" && : >"$home/.codex/AGENTS.md"

@@ -8,6 +8,9 @@ ARG CLAUDE_CODE_VERSION=2.1.337
 ARG CODEX_VERSION=0.174.0
 ARG GROK_VERSION=1.0.104
 ARG COPILOT_VERSION=1.0.121
+ARG AGY_VERSION=1.5.28
+ARG AGY_BUILD=5974023193100288
+ARG AGY_SHA512=011437903a2f6ecd91e7ad84730a8601429ae143efdbd3ffe1878147674bd5d083a692d6af5324dd85bb81806d7e78deacf0b97b2cb24e5a75711699597ebc11
 ARG PYTHON_VERSION=3.13
 ARG PRE_COMMIT_VERSION=4.7.0
 ARG PYLINT_VERSION=4.1.5
@@ -80,9 +83,19 @@ RUN npm install -g \
       @github/copilot@${COPILOT_VERSION} \
  && npm cache clean --force
 
+# Antigravity CLI (agy): a native binary, not on npm. Pinned release from Google's update manifest
+# (UPDATING.md), checksum-verified. Self-update is off: the image pins the version.
+RUN curl -fsSL -o /tmp/agy.tgz \
+      https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz \
+ && echo "${AGY_SHA512}  /tmp/agy.tgz" | sha512sum -c - \
+ && tar -xzf /tmp/agy.tgz -C /tmp antigravity \
+ && install -m 755 /tmp/antigravity /usr/local/bin/agy \
+ && rm /tmp/agy.tgz /tmp/antigravity
+ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+
 # Non-root user matching host user "dev" (uid 1001, gid 100)
 RUN useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash dev \
- && mkdir -p /home/dev/projects /home/dev/.ssh /home/dev/.claude /home/dev/.codex \
+ && mkdir -p /home/dev/projects /home/dev/.ssh /home/dev/.claude /home/dev/.codex /home/dev/.gemini \
  && chmod 700 /home/dev/.ssh \
  && chown -R ${USER_UID}:${USER_GID} /home/dev
 
