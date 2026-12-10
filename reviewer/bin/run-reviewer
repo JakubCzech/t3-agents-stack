@@ -5,15 +5,35 @@
 # installed yet (a new container: run install-pr-review). The container never exits because of it, so
 # `docker exec` into it keeps working. The access key stays in ~/.local/state/pr-review/ui-key; the address
 # with the key: pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC".
+# With CODEARTIFACT_DOMAIN set, a background loop keeps uv's CodeArtifact token fresh (refresh-codeartifact):
+# every CODEARTIFACT_REFRESH seconds (default 6 h), and every 5 minutes after a failure.
 set -uo pipefail
 
 ui=/home/dev/.local/bin/pr-review
 pid=
+refresher=
 stop() {
   [ -z "$pid" ] || kill "$pid" 2>/dev/null
+  [ -z "$refresher" ] || kill "$refresher" 2>/dev/null
   exit 0
 }
 trap stop TERM INT
+
+if [ -n "${CODEARTIFACT_DOMAIN:-}" ]; then
+  (
+    trap 'kill $! 2>/dev/null; exit 0' TERM
+    while :; do
+      if /usr/local/lib/reviewer/refresh-codeartifact; then
+        sleep "${CODEARTIFACT_REFRESH:-21600}" &
+      else
+        echo "run-reviewer: CodeArtifact token refresh failed, retrying in 5 min" >&2
+        sleep 300 &
+      fi
+      wait $!
+    done
+  ) &
+  refresher=$!
+fi
 
 while :; do
   if [ -x "$ui" ] && [ -n "${REVIEWER_IP:-}" ] && [ -n "${DASHBOARD_PUBLIC:-}" ]; then
