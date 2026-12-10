@@ -65,8 +65,17 @@ They are mounted read-only from the stack repository: change them there, not her
 - Poll for Copilot's review of the current head every 5 minutes (`gh pr view <PR> --json reviews`,
   `gh api repos/{owner}/{repo}/pulls/<PR>/comments`); stop after 60 minutes without a review and say so.
   Address its comments right away, push, and request the review again.
-- Mark a pull request ready for review (`gh pr ready <PR>`) only once Copilot's review of the current head
-  has no open issues. Never merge pull requests.
+- If Copilot does not review the current head within those 60 minutes, or cannot review it, have the pull
+  request reviewed locally by a model from the other family than the author of the changes:
+  - changes made by Claude: the highest OpenAI model available to Codex
+    (`codex review -c model="<model>" --base <base branch>`);
+  - changes made by OpenAI/Codex: always Claude Opus 5.5 (`claude -p --model claude-opus-5-5`), never
+    another Claude model.
+  Tell the author from the commits' `Co-Authored-By` trailers, or from the conversation. When the pull
+  request has commits from both, the reviewer from the other family checks the commits since the last
+  review. Address its findings as you would Copilot's, and say in the summary which model reviewed and why.
+- Mark a pull request ready for review (`gh pr ready <PR>`) only once Copilot's review of the current head,
+  or the local review that replaced it, has no open issues. Never merge pull requests.
 
 # Safety
 
