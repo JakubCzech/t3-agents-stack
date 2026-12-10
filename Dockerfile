@@ -26,11 +26,16 @@ ARG USER_GID=100
 
 # Base tooling for coding agents. fonts-dejavu-core: tests that render PDFs with Polish text (harmony-logistics)
 # look for DejaVu, as CI runners and the services' images have it.
+# fonts-liberation and the libraries after it: what T3's browser (chrome-headless-shell, ~/.t3/tools) links
+# against; `t3 browser setup` would install them, but it needs root, which the agents do not have.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client gnupg less procps jq ripgrep unzip \
       python3 build-essential tini shellcheck libssl3 \
       fonts-dejavu-core \
+      fonts-liberation libasound2 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libdbus-1-3 libgbm1 \
+      libglib2.0-0 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
+      libxkbcommon0 libxrandr2 \
  && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
       -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
