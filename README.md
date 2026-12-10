@@ -147,5 +147,14 @@ aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,Sec
 ```
 Rotate the key by creating a new one the same way and deleting the old one in IAM.
 
+Private Python packages (AWS CodeArtifact): remote reviews of trusted clients install the branch's
+requirements before its checks, with uv. Set `CODEARTIFACT_DOMAIN`, `CODEARTIFACT_OWNER`,
+`CODEARTIFACT_REPOSITORY` (and `CODEARTIFACT_REGION`) in `reviewer/reviewer.env`, then
+`./agentctl reviewer up -d`. `run-reviewer` then runs `reviewer/bin/refresh-codeartifact` at start and every
+6 hours: it gets a token with the container's AWS identity (it needs `codeartifact:GetAuthorizationToken`,
+`sts:GetServiceBearerToken` and `codeartifact:ReadFromRepository`) and writes the repository as a uv index to
+`~/.config/uv/uv.toml` (mode 600). The checks of a trusted branch run with the same access, so they can read
+that token, as they can already use the instance role.
+
 Reviews run the repository's lint and tests inside this container, with access to its logins. Review
 only branches you trust until the checks run under a separate user (planned with remote reviews).

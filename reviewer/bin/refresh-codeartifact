@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Gives uv read access to a private AWS CodeArtifact PyPI repository, so the dependency installs of trusted
+# remote reviews (pr-review serve) find private packages. It fetches an authorization token with the
+# container's AWS identity (the instance role) and writes the repository as an index to
+# ~/.config/uv/uv.toml (mode 600). A token lasts 12 h at most: run-reviewer runs this at start and then
+# every CODEARTIFACT_REFRESH seconds. Does nothing when CODEARTIFACT_DOMAIN is not set.
+# The token is never printed. The file is replaced only when it is missing or was written by this script.
+set -euo pipefail
+
+die() { echo "refresh-codeartifact: $*" >&2; exit 1; }
+
+domain=${CODEARTIFACT_DOMAIN:-}
+[ -n "$domain" ] || exit 0
+owner=${CODEARTIFACT_OWNER:-}
+repo=${CODEARTIFACT_REPOSITORY:-}
+region=${CODEARTIFACT_REGION:-${AWS_REGION:-}}
+# the values end up in a URL inside TOML: only the characters AWS allows in them
+[[ $domain =~ ^[a-z0-9][a-z0-9-]{1,49}$ ]] || die "CODEARTIFACT_DOMAIN is not a domain name: $domain"
+[[ $owner =~ ^[0-9]{12}$ ]] || die "CODEARTIFACT_OWNER must be the domain's 12-digit AWS account id"
+[[ $repo =~ ^[A-Za-z0-9][A-Za-z0-9._-]{1,99}$ ]] || die "CODEARTIFACT_REPOSITORY is not a repository name: $repo"
+[[ $region =~ ^[a-z]{2}(-[a-z]+)+-[0-9]$ ]] || die "set CODEARTIFACT_REGION (or AWS_REGION) to an AWS region"
+
+conf=$HOME/.config/uv/uv.toml
+marker="# written by refresh-codeartifact; replaced on every refresh"
+if [ -e "$conf" ] && [ "$(head -n 1 "$conf")" != "$marker" ]; then
+  die "$conf was not written by this script; move it away or merge it by hand"
+fi
+
+token=$(aws codeartifact get-authorization-token --domain "$domain" --domain-owner "$owner" \
+          --region "$region" --query authorizationToken --output text) \
+  || die "no authorization token for domain $domain (AWS identity and codeartifact:GetAuthorizationToken)"
+[[ $token =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "the authorization token has an unexpected form"
+
+umask 077
+mkdir -p "$(dirname "$conf")"
+tmp=$(mktemp "$conf.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n[[index]]\nname = "codeartifact"\nurl = "https://aws:%s@%s-%s.d.codeartifact.%s.amazonaws.com/pypi/%s/simple/"\n' \
+  "$marker" "$token" "$domain" "$owner" "$region" "$repo" >"$tmp"
+mv "$tmp" "$conf"
+trap - EXIT
+echo "refresh-codeartifact: uv index for $domain/$repo refreshed (token valid up to 12 h)"

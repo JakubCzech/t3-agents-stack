@@ -23,6 +23,12 @@ services:
       PR_REVIEW_REPO: ${PR_REVIEW_REPO:-}
       AWS_REGION: ${AWS_REGION:-eu-central-1}
       PR_REVIEW_BEDROCK_REGION: ${PR_REVIEW_BEDROCK_REGION:-eu-central-1}
+      # private PyPI packages for the dependency installs of remote reviews (bin/refresh-codeartifact)
+      CODEARTIFACT_DOMAIN: ${CODEARTIFACT_DOMAIN:-}
+      CODEARTIFACT_OWNER: ${CODEARTIFACT_OWNER:-}
+      CODEARTIFACT_REPOSITORY: ${CODEARTIFACT_REPOSITORY:-}
+      CODEARTIFACT_REGION: ${CODEARTIFACT_REGION:-}
+      CODEARTIFACT_REFRESH: ${CODEARTIFACT_REFRESH:-21600}
     volumes:
       - home:/home/dev               # logins (claude, codex, gh, AWS), pr-review install, config and audit trail
       - type: bind
