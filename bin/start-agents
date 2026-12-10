@@ -5,7 +5,7 @@
 #   ~/.claude/CLAUDE.md      -> /etc/agents-rules/AGENTS.md   Claude Code, Grok (Claude compatibility)
 #   ~/.codex/AGENTS.md       -> /etc/agents-rules/AGENTS.md   Codex (Copilot CLI reads /etc/agents-rules directly)
 #   ~/.gemini/GEMINI.md      -> /etc/agents-rules/AGENTS.md   Antigravity CLI (agy)
-#   ~/.agents/skills/synced  -> ~/.claude/skills/synced       skills Claude Code syncs, for Codex, Copilot, Grok, agy
+#   ~/.agents/skills/synced  -> ~/.claude/skills/synced       skills Claude Code syncs, for Codex, Copilot, Grok
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
 # is left alone with a warning. Linking never stops the container: a failure is reported and T3 starts anyway.
 set -uo pipefail

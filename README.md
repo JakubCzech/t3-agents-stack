@@ -76,7 +76,7 @@ A real file already at one of the linked paths in an instance's home volume is k
 (nothing is deleted); move rules you still need into `AGENTS.md`.
 
 `start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
-from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok, Antigravity CLI).
+from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
