@@ -83,6 +83,9 @@ services:
     pids_limit: 4096
     security_opt:
       - no-new-privileges:true
+      # Docker's default seccomp profile plus user namespaces, which Chrome's sandbox needs for T3's browser
+      # (seccomp/make-agents-profile.py says how it differs and how to regenerate it)
+      - seccomp=./seccomp/agents.json
     cap_drop:
       - ALL
 
