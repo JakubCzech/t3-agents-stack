@@ -128,6 +128,21 @@ firewall rule for them must name its range: pin it with `AGENTS_SUBNET` in `inst
 (`./agentctl <name> down`, then `up -d` to apply), e.g.
 `sudo ufw allow proto tcp from 172.31.1.0/24 to <host VPN address> port 22 comment "pr-review: agents"`.
 
+Each instance is a client of its own, named by the forced command of its key in the host's
+`~/.ssh/authorized_keys` (`docker exec -i -u dev reviewer /home/dev/.local/bin/pr-review serve --stdio --client
+agents-<name>`). The server refuses a repository its client is not allowed (`klient … nie może zlecać recenzji
+repozytorium …`): the allowed ones are GitHub `owner/name` patterns (`*` matches any name) in the reviewer's
+`~/.config/pr-review/serve.json`, which lives in the `reviewer-home` volume and is read at every request, so a
+change needs no restart. To allow every repository of an owner:
+```sh
+./agentctl reviewer exec sh -c 'f=~/.config/pr-review/serve.json; cp "$f" "$f.bak" \
+  && jq -c ".clients[\"agents-<name>\"].repos |= ((. // []) + [\"<owner>/*\"] | unique)" "$f.bak" > "$f.new" \
+  && mv "$f.new" "$f" && cat "$f"'
+```
+A trusted client (`"trusted": true`) gets lint and tests of its branches run as the reviewer's account; an
+untrusted one is reviewed like a pull request from a fork, without them. The reviewer's own GitHub login must
+be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
+
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
 firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
