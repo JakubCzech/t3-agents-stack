@@ -16,7 +16,9 @@ grep -E '_VERSION:-' compose.yml
 docker run --rm node:lts-bookworm-slim sh -c \
   'for p in t3 @anthropic-ai/claude-code @openai/codex @xai-official/grok @github/copilot; do echo "$p $(npm view $p version)"; done'
 # Antigravity CLI: Google's update manifest (the one its install script reads) gives version, URL and SHA-512.
-# The URL holds <version>-<build>: AGY_VERSION and AGY_BUILD; sha512 is AGY_SHA512.
+# Its url must end in .../<version>-<build>/linux-x64/cli_linux_x64.tar.gz (the path the Dockerfile builds):
+# <version> is AGY_VERSION, <build> AGY_BUILD. Its sha512 (128 hex digits) is that file's: AGY_SHA512.
+# Any other URL shape means the release layout changed: update the Dockerfile's download line too.
 curl -fsSL https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
 ```
 Before bumping, skim the release notes:

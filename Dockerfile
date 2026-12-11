@@ -81,7 +81,7 @@ RUN curl -fsSL -o /tmp/awscli.zip https://awscli.amazonaws.com/awscli-exe-linux-
 # JS runtime for bun-based projects
 RUN npm install -g bun@${BUN_VERSION} && npm cache clean --force
 
-# Agent CLIs, pinned (last: bumped most often)
+# Agent CLIs, pinned (near the end: bumped most often)
 RUN npm install -g \
       t3@${T3_VERSION} \
       @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
@@ -96,6 +96,7 @@ RUN curl -fsSL -o /tmp/agy.tgz \
       https://storage.googleapis.com/antigravity-public/antigravity-cli/${AGY_VERSION}-${AGY_BUILD}/linux-x64/cli_linux_x64.tar.gz \
  && echo "${AGY_SHA512}  /tmp/agy.tgz" | sha512sum -c - \
  && tar -xzf /tmp/agy.tgz -C /tmp antigravity \
+ && [ -f /tmp/antigravity ] && [ ! -L /tmp/antigravity ] \
  && install -m 755 /tmp/antigravity /usr/local/bin/agy \
  && rm /tmp/agy.tgz /tmp/antigravity
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
