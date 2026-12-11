@@ -80,7 +80,9 @@ case "${1:-}" in
     # published one (BIND_IP:T3_PORT) instead, and leave out its QR code, which encodes the inner address.
     bind=$(grep -E "^BIND_IP=" "$env" | cut -d= -f2-)
     port=$(grep -E "^T3_PORT=" "$env" | cut -d= -f2-)
-    [ -n "$bind" ] && [ -n "$port" ] || die "BIND_IP and T3_PORT must be set in $env"
+    if [ -z "$bind" ] || [ -z "$port" ]; then
+        die "BIND_IP and T3_PORT must be set in $env"
+    fi
     out=$(docker exec "agents-$name" t3 pair --label "${2:-$name}") || die "t3 pair failed"
     inner=$(printf '%s\n' "$out" | sed -n 's#^Pairing URL: \(http://[^/ ]*\)/.*#\1#p' | head -n 1)
     [ -n "$inner" ] || die "unexpected t3 pair output (no Pairing URL line); run: docker exec -it agents-$name t3 pair"

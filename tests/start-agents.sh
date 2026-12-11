@@ -51,4 +51,8 @@ check "a link that cannot be made does not stop the command" \
 rm "$home/.codex" && mv "$work/codex" "$home/.codex"
 check "no command: exit 2" '! run && grep -q "no command" "$work/out"'
 
-[ "$fails" = 0 ] && echo "all cases passed" || { echo "$fails case(s) failed"; exit 1; }
+if [ "$fails" != 0 ]; then
+    echo "$fails case(s) failed"
+    exit 1
+fi
+echo "all cases passed"
