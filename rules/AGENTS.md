@@ -35,6 +35,12 @@ They are mounted read-only from the stack repository: change them there, not her
 - Small, focused commits with imperative messages; reference the ticket if one exists.
 - Keep the `Co-Authored-By` trailer your tool adds to commits.
 - Before pushing, run the repository's lint and tests; if they fail, say so instead of pushing.
+- Never skip git hooks: no `--no-verify` (or `-n` on commit), no `-c core.hooksPath=...`, no `SKIP=` for
+  pre-commit. A hook that fails is a finding to fix or to report, not to bypass.
+- Make checks pass by fixing the code, not by weakening the checks: do not loosen linter, formatter, type
+  checker or pre-commit configuration, lower coverage thresholds, or add `# noqa`, `# type: ignore`,
+  `eslint-disable`, `skip` or `xfail` to silence a failure. When such a change is right in itself (a false
+  positive, a rule that does not fit the code), make it in its own commit and say why in the summary.
 
 # Code review before pushing (pr-review)
 
