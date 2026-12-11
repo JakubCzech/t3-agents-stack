@@ -1052,17 +1052,6 @@
   },
   {
    "names": [
-    "chroot"
-   ],
-   "action": "SCMP_ACT_ALLOW",
-   "includes": {
-    "caps": [
-     "CAP_SYS_CHROOT"
-    ]
-   }
-  },
-  {
-   "names": [
     "delete_module",
     "init_module",
     "finit_module"
@@ -1189,11 +1178,12 @@
    "names": [
     "clone",
     "clone3",
-    "unshare"
+    "unshare",
+    "chroot"
    ],
    "action": "SCMP_ACT_ALLOW",
-   "comment": "t3-agents-stack: user namespaces for Chrome's sandbox (seccomp/make-agents-profile.py)"
+   "comment": "t3-agents-stack: user namespaces and chroot for Chrome's sandbox (seccomp/make-agents-profile.py)"
   }
  ],
- "comment": "Docker's default seccomp profile (moby/profiles a0fa70805f742f7da15b367770d802ea2a86c68b) with clone, clone3 and unshare allowed"
+ "comment": "Docker's default seccomp profile (moby/profiles a0fa70805f742f7da15b367770d802ea2a86c68b) with clone, clone3, unshare and chroot allowed"
 }
