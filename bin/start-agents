@@ -23,6 +23,9 @@ link() {  # link <target> <path>
   elif [ -d "$path" ]; then
     warn "$path is a directory, not linked to $target"; return 1
   elif [ -e "$path" ]; then
+    if [[ $path -ef $target ]]; then
+      warn "$path is the source file, cannot replace it with a link"; return 1
+    fi
     if [ -s "$path" ]; then
       local keep
       keep="$path.local-$(date +%Y%m%d-%H%M%S)"
@@ -40,6 +43,7 @@ link() {  # link <target> <path>
 [[ -f $rules && -r $rules ]] || { warn "$rules is missing or unreadable"; exit 1; }
 for path in .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md; do
   link "$rules" "$home/$path" || exit 1
+  [[ $home/$path -ef $rules ]] || { warn "$home/$path does not resolve to $rules"; exit 1; }
 done
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
 exec "$@"

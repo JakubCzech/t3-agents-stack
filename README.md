@@ -72,7 +72,8 @@ no restart needed (a new session or a tool's next read of the file picks them up
 An instance can use its own rules by setting `RULES_DIR=/path/to/dir` (a directory with `AGENTS.md`) in
 `instances/<name>.env`; `agentctl up` refuses to start if it has no `AGENTS.md`, or if the old `RULES_FILE`
 setting is still there. At container startup, a missing or unreadable rule file or a failed rule link
-stops T3 from starting. The container log names the path to fix before restarting the instance.
+stops T3 from starting. Compose retries automatically. Use `./agentctl <name> logs` to find the path
+that needs repair.
 A real file already at one of the linked paths in an instance's home volume is kept as `<name>.local-<date>`
 (nothing is deleted); move rules you still need into `AGENTS.md`.
 

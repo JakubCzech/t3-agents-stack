@@ -54,7 +54,17 @@ check "a directory at a required rule path is preserved and stops startup" \
   '! run touch "$work/ran-gemini" && [ ! -e "$work/ran-gemini" ] && [ -d "$home/.gemini/GEMINI.md/mine" ] && grep -Fq "$home/.gemini/GEMINI.md" "$work/out"'
 rmdir "$home/.gemini/GEMINI.md/mine" "$home/.gemini/GEMINI.md"
 check "startup recovers and relative rule paths resolve from the launch directory" \
-  '(cd "$work" && HOME=$home AGENTS_RULES=rules/AGENTS.md "$script" true) && [ "$home/.gemini/GEMINI.md" -ef "$work/rules/AGENTS.md" ]'
+  '(cd "$work" && HOME=$home AGENTS_RULES=rules/AGENTS.md "$script" true) >"$work/out" 2>&1 && [ "$home/.gemini/GEMINI.md" -ef "$work/rules/AGENTS.md" ]'
+rm "$home/.codex/AGENTS.md" && echo "keep me" >"$home/.codex/AGENTS.md"
+check "using a managed file as the rules source leaves it intact and stops startup" \
+  '! HOME=$home AGENTS_RULES=$home/.codex/AGENTS.md "$script" touch "$work/ran-self" >"$work/out" 2>&1 && [ ! -e "$work/ran-self" ] && grep -qx "keep me" "$home/.codex/AGENTS.md"'
+chmod 000 "$work/rules/AGENTS.md"
+# Root can still read mode 000. Exercise the check when the file is actually unreadable.
+if [ ! -r "$work/rules/AGENTS.md" ]; then
+  check "unreadable rules stop startup before running the command" \
+    '! run touch "$work/ran-unreadable" && [ ! -e "$work/ran-unreadable" ] && grep -Fq "$work/rules/AGENTS.md" "$work/out"'
+fi
+chmod 600 "$work/rules/AGENTS.md"
 check "no command: exit 2" '! run && grep -q "no command" "$work/out"'
 
 if [ "$fails" != 0 ]; then
