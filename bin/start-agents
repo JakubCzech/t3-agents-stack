@@ -7,39 +7,55 @@
 #   ~/.gemini/GEMINI.md      -> /etc/agents-rules/AGENTS.md   Antigravity CLI (agy)
 #   ~/.agents/skills/synced  -> ~/.claude/skills/synced       skills Claude Code syncs, for Codex, Copilot, Grok
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
-# is left alone with a warning. Linking never stops the container: a failure is reported and T3 starts anyway.
+# is left alone. All rule links are required to start T3. The synced skills link is optional.
 set -uo pipefail
 
 rules=${AGENTS_RULES:-/etc/agents-rules/AGENTS.md}
+[[ $rules = /* ]] || rules=$PWD/$rules
 home=${HOME:-/home/dev}
 
 warn() { echo "start-agents: $*" >&2; }
 link() {  # link <target> <path>
   local target=$1 path=$2
-  mkdir -p "$(dirname "$path")" || { warn "cannot create $(dirname "$path")"; return; }
+  mkdir -p "$(dirname "$path")" || { warn "cannot create $(dirname "$path")"; return 1; }
   if [ -L "$path" ]; then
     [ "$(readlink "$path")" = "$target" ] && return
   elif [ -d "$path" ]; then
-    warn "$path is a directory, not linked to $target"; return
+    warn "$path is a directory, not linked to $target"; return 1
   elif [ -e "$path" ]; then
     if [ -s "$path" ]; then
       local keep
       keep="$path.local-$(date +%Y%m%d-%H%M%S)"
       [ ! -e "$keep" ] || keep="$keep-$$"
-      mv "$path" "$keep" || { warn "cannot move $path aside"; return; }
+      mv "$path" "$keep" || { warn "cannot move $path aside"; return 1; }
       warn "kept the previous $path as $keep"
     else
-      rm -f "$path" || { warn "cannot replace the empty $path"; return; }
+      rm -f "$path" || { warn "cannot replace the empty $path"; return 1; }
     fi
   fi
-  ln -sfn "$target" "$path" || warn "cannot link $path to $target"
+  ln -sfn "$target" "$path" || { warn "cannot link $path to $target"; return 1; }
 }
 
-[ -f "$rules" ] || warn "$rules is missing: the agents have no rules"
-link "$rules" "$home/.claude/CLAUDE.md"
-link "$rules" "$home/.codex/AGENTS.md"
-link "$rules" "$home/.gemini/GEMINI.md"
-link ../../.claude/skills/synced "$home/.agents/skills/synced"
-
 [ "$#" -gt 0 ] || { warn "no command given"; exit 2; }
+[[ -f $rules && -r $rules ]] || { warn "$rules is missing or unreadable"; exit 1; }
+rule_links=("$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" "$home/.gemini/GEMINI.md")
+# Replacing a link used by the source itself would create a cycle. Compare directory
+# entries before changing any of them, including when a custom source is a symlink.
+source_path=$rules
+while :; do
+  for path in "${rule_links[@]}"; do
+    if [[ ${source_path##*/} == "${path##*/}" && ${source_path%/*}/ -ef ${path%/*}/ ]]; then
+      warn "rules source depends on managed path $path"; exit 1
+    fi
+  done
+  [[ -L $source_path ]] || break
+  target=$(readlink -- "$source_path") || { warn "cannot read link $source_path"; exit 1; }
+  [[ $target = /* ]] || target=${source_path%/*}/$target
+  source_path=$target
+done
+for path in "${rule_links[@]}"; do
+  link "$rules" "$path" || exit 1
+  [[ $path -ef $rules ]] || { warn "$path does not resolve to $rules"; exit 1; }
+done
+link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
 exec "$@"

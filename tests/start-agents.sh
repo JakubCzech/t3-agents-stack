@@ -42,13 +42,42 @@ check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
 check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
-check "missing rules: a warning, and the command still runs" \
-  'HOME=$home AGENTS_RULES=$work/none "$script" sh -c "echo started" >"$work/out" 2>&1 && grep -q "missing" "$work/out" && grep -qx started "$work/out"'
+check "missing rules stop startup before running the command" \
+  '! HOME=$home AGENTS_RULES=$work/none "$script" touch "$work/ran" >"$work/out" 2>&1 && [ ! -e "$work/ran" ] && grep -Fq "$work/none" "$work/out"'
 # A file where the directory should be: the link cannot be made (also as root, unlike a chmod).
-mv "$home/.codex" "$work/codex" && : >"$home/.codex" && rm -f "$work/ran"
-check "a link that cannot be made does not stop the command" \
-  'run touch "$work/ran"; [ -e "$work/ran" ] && grep -q "cannot create $home/.codex" "$work/out" && [ -L "$home/.claude/CLAUDE.md" ]'
+mv "$home/.codex" "$work/codex" && : >"$home/.codex"
+check "a failed rule link stops startup before running the command" \
+  '! run touch "$work/ran-codex" && [ ! -e "$work/ran-codex" ] && grep -Fq "$home/.codex" "$work/out"'
 rm "$home/.codex" && mv "$work/codex" "$home/.codex"
+rm "$home/.gemini/GEMINI.md" && mkdir -p "$home/.gemini/GEMINI.md/mine"
+check "a directory at a required rule path is preserved and stops startup" \
+  '! run touch "$work/ran-gemini" && [ ! -e "$work/ran-gemini" ] && [ -d "$home/.gemini/GEMINI.md/mine" ] && grep -Fq "$home/.gemini/GEMINI.md" "$work/out"'
+rmdir "$home/.gemini/GEMINI.md/mine" "$home/.gemini/GEMINI.md"
+check "startup recovers and relative rule paths resolve from the launch directory" \
+  '(cd "$work" && HOME=$home AGENTS_RULES=rules/AGENTS.md "$script" true) >"$work/out" 2>&1 && [ "$home/.gemini/GEMINI.md" -ef "$work/rules/AGENTS.md" ]'
+ln -s .codex/AGENTS.md "$home/custom-rules"
+for source in "$home/.codex/AGENTS.md" "$home/custom-rules"; do
+  check "rejects $source before changing any managed link" \
+    '! HOME=$home AGENTS_RULES=$source "$script" touch "$work/ran-loop" >"$work/out" 2>&1 &&
+     [ ! -e "$work/ran-loop" ] && grep -Fq "$home/.codex/AGENTS.md" "$work/out" &&
+     [ "$(readlink "$home/.claude/CLAUDE.md")" = "$work/rules/AGENTS.md" ] &&
+     [ "$(readlink "$home/.codex/AGENTS.md")" = "$work/rules/AGENTS.md" ] &&
+     [ "$(readlink "$home/.gemini/GEMINI.md")" = "$work/rules/AGENTS.md" ]'
+done
+ln -s rules/AGENTS.md "$work/current-rules"
+check "an external source symlink remains the live target" \
+  'HOME=$home AGENTS_RULES=$work/current-rules "$script" true >"$work/out" 2>&1 &&
+   [ "$(readlink "$home/.codex/AGENTS.md")" = "$work/current-rules" ] && [ "$home/.codex/AGENTS.md" -ef "$work/rules/AGENTS.md" ]'
+rm "$home/.codex/AGENTS.md" && echo "keep me" >"$home/.codex/AGENTS.md"
+check "using a managed file as the rules source leaves it intact and stops startup" \
+  '! HOME=$home AGENTS_RULES=$home/.codex/AGENTS.md "$script" touch "$work/ran-self" >"$work/out" 2>&1 && [ ! -e "$work/ran-self" ] && grep -qx "keep me" "$home/.codex/AGENTS.md"'
+chmod 000 "$work/rules/AGENTS.md"
+# Root can still read mode 000. Exercise the check when the file is actually unreadable.
+if [ ! -r "$work/rules/AGENTS.md" ]; then
+  check "unreadable rules stop startup before running the command" \
+    '! run touch "$work/ran-unreadable" && [ ! -e "$work/ran-unreadable" ] && grep -Fq "$work/rules/AGENTS.md" "$work/out"'
+fi
+chmod 600 "$work/rules/AGENTS.md"
 check "no command: exit 2" '! run && grep -q "no command" "$work/out"'
 
 if [ "$fails" != 0 ]; then
