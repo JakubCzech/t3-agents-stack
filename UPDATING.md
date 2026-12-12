@@ -53,6 +53,7 @@ The image is amd64-only (downloaded binaries are x86_64).
 
 ## 2. Bump versions
 Edit the defaults in `compose.yml`, e.g. `T3_VERSION:-0.1.14`.
+Run `tests/run.sh` on Linux with Bash, Git, ShellCheck and Python 3 to run the same checks as CI.
 
 ## 3. Keep the current image for rollback
 ```sh
