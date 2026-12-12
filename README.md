@@ -71,12 +71,14 @@ container's main process (`bin/start-agents`) links `~/.claude/CLAUDE.md` (Claud
 no restart needed (a new session or a tool's next read of the file picks them up).
 An instance can use its own rules by setting `RULES_DIR=/path/to/dir` (a directory with `AGENTS.md`) in
 `instances/<name>.env`; `agentctl up` refuses to start if it has no `AGENTS.md`, or if the old `RULES_FILE`
-setting is still there.
+setting is still there. At container startup, a missing or unreadable rule file or a failed rule link
+stops T3 from starting. The container log names the path to fix before restarting the instance.
 A real file already at one of the linked paths in an instance's home volume is kept as `<name>.local-<date>`
 (nothing is deleted); move rules you still need into `AGENTS.md`.
 
 `start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
-from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
+from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). A failed skills link
+produces a warning and T3 starts. Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.

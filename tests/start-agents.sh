@@ -42,13 +42,19 @@ check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
 check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
-check "missing rules: a warning, and the command still runs" \
-  'HOME=$home AGENTS_RULES=$work/none "$script" sh -c "echo started" >"$work/out" 2>&1 && grep -q "missing" "$work/out" && grep -qx started "$work/out"'
+check "missing rules stop startup before running the command" \
+  '! HOME=$home AGENTS_RULES=$work/none "$script" touch "$work/ran" >"$work/out" 2>&1 && [ ! -e "$work/ran" ] && grep -Fq "$work/none" "$work/out"'
 # A file where the directory should be: the link cannot be made (also as root, unlike a chmod).
-mv "$home/.codex" "$work/codex" && : >"$home/.codex" && rm -f "$work/ran"
-check "a link that cannot be made does not stop the command" \
-  'run touch "$work/ran"; [ -e "$work/ran" ] && grep -q "cannot create $home/.codex" "$work/out" && [ -L "$home/.claude/CLAUDE.md" ]'
+mv "$home/.codex" "$work/codex" && : >"$home/.codex"
+check "a failed rule link stops startup before running the command" \
+  '! run touch "$work/ran-codex" && [ ! -e "$work/ran-codex" ] && grep -Fq "$home/.codex" "$work/out"'
 rm "$home/.codex" && mv "$work/codex" "$home/.codex"
+rm "$home/.gemini/GEMINI.md" && mkdir -p "$home/.gemini/GEMINI.md/mine"
+check "a directory at a required rule path is preserved and stops startup" \
+  '! run touch "$work/ran-gemini" && [ ! -e "$work/ran-gemini" ] && [ -d "$home/.gemini/GEMINI.md/mine" ] && grep -Fq "$home/.gemini/GEMINI.md" "$work/out"'
+rmdir "$home/.gemini/GEMINI.md/mine" "$home/.gemini/GEMINI.md"
+check "startup recovers and relative rule paths resolve from the launch directory" \
+  '(cd "$work" && HOME=$home AGENTS_RULES=rules/AGENTS.md "$script" true) && [ "$home/.gemini/GEMINI.md" -ef "$work/rules/AGENTS.md" ]'
 check "no command: exit 2" '! run && grep -q "no command" "$work/out"'
 
 if [ "$fails" != 0 ]; then
