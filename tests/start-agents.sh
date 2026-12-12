@@ -55,6 +55,19 @@ check "a directory at a required rule path is preserved and stops startup" \
 rmdir "$home/.gemini/GEMINI.md/mine" "$home/.gemini/GEMINI.md"
 check "startup recovers and relative rule paths resolve from the launch directory" \
   '(cd "$work" && HOME=$home AGENTS_RULES=rules/AGENTS.md "$script" true) >"$work/out" 2>&1 && [ "$home/.gemini/GEMINI.md" -ef "$work/rules/AGENTS.md" ]'
+ln -s .codex/AGENTS.md "$home/custom-rules"
+for source in "$home/.codex/AGENTS.md" "$home/custom-rules"; do
+  check "rejects $source before changing any managed link" \
+    '! HOME=$home AGENTS_RULES=$source "$script" touch "$work/ran-loop" >"$work/out" 2>&1 &&
+     [ ! -e "$work/ran-loop" ] && grep -Fq "$home/.codex/AGENTS.md" "$work/out" &&
+     [ "$(readlink "$home/.claude/CLAUDE.md")" = "$work/rules/AGENTS.md" ] &&
+     [ "$(readlink "$home/.codex/AGENTS.md")" = "$work/rules/AGENTS.md" ] &&
+     [ "$(readlink "$home/.gemini/GEMINI.md")" = "$work/rules/AGENTS.md" ]'
+done
+ln -s rules/AGENTS.md "$work/current-rules"
+check "an external source symlink remains the live target" \
+  'HOME=$home AGENTS_RULES=$work/current-rules "$script" true >"$work/out" 2>&1 &&
+   [ "$(readlink "$home/.codex/AGENTS.md")" = "$work/current-rules" ] && [ "$home/.codex/AGENTS.md" -ef "$work/rules/AGENTS.md" ]'
 rm "$home/.codex/AGENTS.md" && echo "keep me" >"$home/.codex/AGENTS.md"
 check "using a managed file as the rules source leaves it intact and stops startup" \
   '! HOME=$home AGENTS_RULES=$home/.codex/AGENTS.md "$script" touch "$work/ran-self" >"$work/out" 2>&1 && [ ! -e "$work/ran-self" ] && grep -qx "keep me" "$home/.codex/AGENTS.md"'

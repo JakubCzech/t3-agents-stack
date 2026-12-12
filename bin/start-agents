@@ -23,9 +23,6 @@ link() {  # link <target> <path>
   elif [ -d "$path" ]; then
     warn "$path is a directory, not linked to $target"; return 1
   elif [ -e "$path" ]; then
-    if [[ $path -ef $target ]]; then
-      warn "$path is the source file, cannot replace it with a link"; return 1
-    fi
     if [ -s "$path" ]; then
       local keep
       keep="$path.local-$(date +%Y%m%d-%H%M%S)"
@@ -41,9 +38,24 @@ link() {  # link <target> <path>
 
 [ "$#" -gt 0 ] || { warn "no command given"; exit 2; }
 [[ -f $rules && -r $rules ]] || { warn "$rules is missing or unreadable"; exit 1; }
-for path in .claude/CLAUDE.md .codex/AGENTS.md .gemini/GEMINI.md; do
-  link "$rules" "$home/$path" || exit 1
-  [[ $home/$path -ef $rules ]] || { warn "$home/$path does not resolve to $rules"; exit 1; }
+rule_links=("$home/.claude/CLAUDE.md" "$home/.codex/AGENTS.md" "$home/.gemini/GEMINI.md")
+# Replacing a link used by the source itself would create a cycle. Compare directory
+# entries before changing any of them, including when a custom source is a symlink.
+source_path=$rules
+while :; do
+  for path in "${rule_links[@]}"; do
+    if [[ ${source_path##*/} == "${path##*/}" && ${source_path%/*}/ -ef ${path%/*}/ ]]; then
+      warn "rules source depends on managed path $path"; exit 1
+    fi
+  done
+  [[ -L $source_path ]] || break
+  target=$(readlink -- "$source_path") || { warn "cannot read link $source_path"; exit 1; }
+  [[ $target = /* ]] || target=${source_path%/*}/$target
+  source_path=$target
+done
+for path in "${rule_links[@]}"; do
+  link "$rules" "$path" || exit 1
+  [[ $path -ef $rules ]] || { warn "$path does not resolve to $rules"; exit 1; }
 done
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
 exec "$@"
