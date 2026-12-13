@@ -52,3 +52,14 @@ test("sign-in, the API, review links and non-navigation requests bypass the work
   assert.equal(dispatch("/api/updates", "POST"), undefined);
   assert.equal(dispatch("/", "GET", "same-origin"), undefined);
 });
+
+test("a disconnect after the HTML headers still gives the user a retry link", async () => {
+  let stream;
+  const body = new ReadableStream({start(controller) { stream = controller; }});
+  const opening = worker(async () => new Response(body))();
+  stream.enqueue(new TextEncoder().encode("<html>"));
+  stream.error(new TypeError("Connection lost"));
+  const response = await opening;
+  assert.equal(response.status, 503);
+  assert.match(await response.text(), /href="\/"/);
+});
