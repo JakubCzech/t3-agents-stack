@@ -69,6 +69,7 @@ See [UPDATING.md](UPDATING.md).
 The [host panel](panel/README.md) shows active T3 tasks, container state, CPU and memory on a phone
 connected to the Arendai VPN. It opens the pr-review dashboard and queues updates for one selected
 instance or for pr-review. The default panel address after host setup is `http://10.8.0.1:8780`.
+To install it on an iPhone, follow the [Home Screen and HTTPS setup](panel/README.md#install-on-iphone).
 
 ## Agent rules
 `rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok, Copilot CLI and Antigravity CLI in every instance.

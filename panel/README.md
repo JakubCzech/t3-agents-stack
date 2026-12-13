@@ -41,6 +41,35 @@ port to VPN peers as described in the [reviewer setup](../README.md#reviewer-pr-
 The panel resolves the published port and asks the running reviewer for its usual signed-in URL
 only when an authenticated operator opens it. The URL is never stored in the job history or logs.
 
+## Install on iPhone
+
+The panel opens from the Home Screen in its own window, with an Arendai icon and space for the
+Dynamic Island and the home indicator. For the offline launch screen, serve it over HTTPS.
+Safari requires a secure origin to run the service worker, even over WireGuard.
+
+1. On the host, provision a server certificate for the VPN IP (by default an IP subject alternative
+   name of `10.8.0.1`) issued by a CA the iPhone trusts. Place the PEM chain and matching private
+   key in `~/.config/agents-panel/tls.crt` and `tls.key`. Keep the private key readable only by the
+   deployment account. For a managed private CA, follow [Apple's certificate trust guide](https://support.apple.com/en-us/102390).
+2. Run `systemctl --user edit agents-panel` and add this override, adjusting the checkout path if
+   needed. Restart the service with `systemctl --user restart agents-panel` after any update finishes.
+   When updating the systemd unit, carry any changes to its start command into this override.
+
+   ```ini
+   [Service]
+   ExecStart=
+   ExecStart=/usr/bin/python3 %h/agents/panel/server.py --bind 10.8.0.1 --port 8780 --password-file %h/.config/agents-panel/password --tls %h/.config/agents-panel/tls.crt %h/.config/agents-panel/tls.key
+   ```
+
+3. Join the Arendai VPN on the iPhone and open `https://10.8.0.1:8780` in Safari. Sign in, open
+   **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**.
+   Launch **Arendai** once while connected. The Home Screen app may ask for the panel login again.
+   [Apple's iPhone guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
+
+After the first successful service worker registration, a failed connection or eight seconds
+without a response at launch shows a retry link. Task titles, telemetry, review links and update requests always come from the live
+panel. The app does not cache those responses or queue updates on the phone.
+
 ## What the phone shows
 
 The host samples the configured instances every 12 seconds plus collection time. It uses

@@ -8,6 +8,8 @@ import http.client
 import json
 from pathlib import Path
 import sqlite3
+import ssl
+import struct
 import subprocess
 import sys
 import tempfile
@@ -220,9 +222,62 @@ class PanelTests(unittest.TestCase):
             panel.work()
         self.assertEqual(self.jobs.recent()[0]["state"], "success")
 
+    def test_iphone_install_assets_and_updates_over_https(self):
+        cert, key = self.root / "cert.pem", self.root / "key.pem"
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                        "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1",
+                        "-keyout", key, "-out", cert], check=True, capture_output=True)
+        context = ssl.create_default_context(cafile=str(cert))
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
+            server.configure_transport(httpd, (cert, key))
+            httpd.digest = hashlib.sha256(b"admin:test").digest()
+            httpd.panel = server.Panel(self.jobs)
+            httpd.assets = {url: (mime, Path(server.__file__).with_name(name).read_bytes())
+                           for url, (mime, name) in server.ASSETS.items()}
+            thread = threading.Thread(target=httpd.serve_forever)
+            thread.start()
+
+            def send(method, path, body=None, **headers):
+                with closing(http.client.HTTPSConnection(*httpd.server_address, context=context)) as client:
+                    client.request(method, path, body, headers)
+                    response = client.getresponse()
+                    if response.status == 401:
+                        self.assertEqual(response.getheader("WWW-Authenticate"), 'Basic realm="Arendai", charset="UTF-8"')
+                    return response.status, response.getheader("Content-Type"), response.read()
+
+            try:
+                status, mime, body = send("GET", "/manifest.webmanifest")
+                self.assertEqual((status, mime), (200, "application/manifest+json"))
+                manifest = json.loads(body)
+                self.assertEqual((manifest["start_url"], manifest["display"]), ("/", "standalone"))
+                icons = {icon["src"]: int(icon["sizes"].split("x")[0]) for icon in manifest["icons"]}
+                self.assertEqual(set(icons.values()), {192, 512})
+                for url, size in {**icons, "/apple-touch-icon.png": 180}.items():
+                    status, mime, data = send("GET", url)
+                    self.assertEqual((status, mime, data[:8]), (200, "image/png", b"\x89PNG\r\n\x1a\n"))
+                    self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))
+                self.assertEqual(send("GET", "/sw.js")[:2], (200, "text/javascript; charset=utf-8"))
+                self.assertEqual(send("GET", "/manifest.webmanifest", Host="unknown")[0], 403)
+                for url in ("/", "/?signin"):
+                    status, mime, body = send("GET", url)
+                    self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
+                    self.assertIn(b'href="/?signin"', body)
+                for url in ("/api/status", "/pr-review"):
+                    self.assertEqual(send("GET", url)[0], 401)
+                headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
+                           "Content-Type": "application/json"}
+                self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
+                body = json.dumps({"target": "work", "id": "a" * 32})
+                self.assertEqual(send("POST", "/api/updates", body, Origin="http://" + httpd.authority,
+                                      **headers)[0], 403)
+                self.assertEqual(send("POST", "/api/updates", body, Origin=httpd.origin, **headers)[0], 202)
+            finally:
+                httpd.shutdown()
+                thread.join()
+
     def test_authenticated_http_and_job_retries(self):
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
-            httpd.authority = f"127.0.0.1:{httpd.server_port}"
+            server.configure_transport(httpd, None)
             httpd.digest = hashlib.sha256(b"admin:test").digest()
             httpd.panel = server.Panel(self.jobs)
             httpd.assets = {}
