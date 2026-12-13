@@ -79,4 +79,9 @@ test("push reports the result and opens only the matching local job", async () =
     await pending;
     assert.equal(opened, expected);
   }
+  self.clients.matchAll = async () => [{url: origin + "/", navigate() { throw Error("window closed"); }}];
+  opened = undefined;
+  handlers.notificationclick({notification: {close() {}, data: {id}}, waitUntil(p) { pending = p; }});
+  await pending;
+  assert.equal(opened, origin + "/#job-" + id);
 });

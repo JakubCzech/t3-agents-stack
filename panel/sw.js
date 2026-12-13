@@ -1,5 +1,6 @@
 "use strict";
 
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", event => {
@@ -45,11 +46,13 @@ self.addEventListener("notificationclick", event => {
   const id = event.notification.data?.id;
   const url = self.location.origin + "/" + (/^[a-f0-9]{32}$/.test(id) ? "#job-" + id : "");
   event.waitUntil((async () => {
-    const clients = await self.clients.matchAll({type: "window", includeUncontrolled: true});
+    const clients = await self.clients.matchAll({type: "window"});
     const client = clients.find(c => new URL(c.url).origin === self.location.origin);
     if (client) {
-      const opened = await client.navigate(url);
-      if (opened) return opened.focus();
+      try {
+        const opened = await client.navigate(url);
+        if (opened) return await opened.focus();
+      } catch { /* The window may have closed while the notification was opening. */ }
     }
     return self.clients.openWindow(url);
   })());

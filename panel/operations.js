@@ -33,10 +33,10 @@ function renderMetrics(data) {
   drawMetrics();
 }
 function drawMetrics() {
-  const rows = metricsData?.history?.[byId("metric-target").value] || [];
+  const rows = metricsData?.history?.[byId("metric-target").value];
   const charts = byId("charts");
   charts.replaceChildren();
-  if (!rows.length) { charts.append(empty("Brak pomiarów z ostatniej godziny.")); return; }
+  if (!Array.isArray(rows) || !rows.length) { charts.append(empty("Brak pomiarów z ostatniej godziny.")); return; }
   const end = Math.floor((metricsData.sampled || Date.now() / 1000) / 60) * 60, start = end - 59 * 60;
   for (const [index, title, unit] of [[1, "CPU", "%"], [2, "RAM", " MiB"]]) {
     const max = Math.max(...rows.map(r => r[index])), last = rows[rows.length - 1];
@@ -107,8 +107,10 @@ function showPushOption(key) {
     navigator.serviceWorker.ready.then(async reg => {
       registration = reg;
       deviceSubscription = await reg.pushManager.getSubscription();
+      // Restore an existing device opt-in if the host recovered an older state backup.
+      if (deviceSubscription) await post("/api/subscribe", deviceSubscription.toJSON());
       pushControls();
-    }).catch(() => pushControls("Nie można odczytać ustawień powiadomień."));
+    }).catch(() => pushControls("Nie udało się potwierdzić ustawień powiadomień. Otwórz panel ponownie."));
   }
 }
 document.getElementById("push-toggle").onclick = async () => {

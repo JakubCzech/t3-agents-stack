@@ -87,6 +87,22 @@ class Operations(unittest.TestCase):
         jobs.cancel("idle")
         self.assertIsNone(jobs.take("idle"))
 
+    def test_worker_returns_to_queue_when_activity_changes_during_build(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("idle", "work", "idle")
+        panel = server.Panel(jobs)
+        def finish_build(target, stage, *, idle):
+            self.assertTrue(idle)
+            panel.stop.set()
+            raise stack.NotIdle("New task during build")
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "container_activity", return_value={"total": 0}), \
+                patch.object(stack, "update", side_effect=finish_build):
+            panel.work()
+        self.assertEqual(jobs.waiting()["id"], "idle")
+        self.assertEqual(jobs.get("idle")["stage"], "New task during build")
+        jobs.cancel("idle")
+
     def test_failure_diagnosis_distinguishes_new_stopped_and_unknown(self):
         for result, fragment in [
             (["old running", ""], "Poprzedni kontener działa i odpowiada"),
@@ -138,6 +154,7 @@ class Operations(unittest.TestCase):
             result = versions.versions()
         self.assertEqual(result["main"], {"revision": git("-C", remote, "rev-parse", "HEAD"), "version": "2.0"})
         self.assertEqual(git("-C", repo, "rev-parse", "HEAD"), old)
+        self.assertEqual(git("-C", repo, "rev-parse", "origin/main"), old)
         self.assertEqual(result["instances"]["legacy"], {"version": "0.9", "revision": None})
         self.assertIn("New version", result["instances"]["work"]["changes"][0])
 
@@ -173,7 +190,12 @@ class Operations(unittest.TestCase):
         jobs = Jobs(self.path)
         with jobs.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
-            db.execute("DELETE FROM subscriptions WHERE endpoint=?", (endpoint,))
+        expired = RuntimeError()
+        expired.response = Mock(status_code=410)
+        sender.send.side_effect = expired
+        self.assertTrue(sender.deliver(jobs))
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0], 0)
         self.assertFalse(sender.deliver(jobs))
 
 

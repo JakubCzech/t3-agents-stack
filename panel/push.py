@@ -3,7 +3,7 @@ import base64
 import json
 from pathlib import Path
 import re
-import sqlite3
+import sys
 import time
 from urllib.parse import urlsplit
 
@@ -88,6 +88,7 @@ class Push:
             try:
                 if self.deliver(jobs):
                     continue
-            except sqlite3.Error:
-                pass
+            except Exception:
+                # The worker must survive a failed delivery without logging subscriber data.
+                print("Could not process pending Web Push deliveries.", file=sys.stderr, flush=True)
             stop.wait(3)

@@ -148,7 +148,7 @@ def fast_forward():
     if (command("git", "branch", "--show-current") != "main"
             or command("git", "status", "--porcelain", "--untracked-files=normal")):
         raise OperationError("Wdrożenie wymaga czystego katalogu roboczego na gałęzi main.")
-    command("git", "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+    command("git", "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
             "+refs/heads/main:refs/agents-panel/main", timeout=90)
     revision = command("git", "rev-parse", "--verify", "refs/agents-panel/main^{commit}")
     try:

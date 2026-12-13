@@ -177,3 +177,5 @@ Subscribed devices receive the outcome of stack updates. The encrypted message c
 and outcome. Open it over VPN to see job details after authentication. Delivery is best effort.
 Pending deliveries survive a service restart and retry transient failures with backoff. Expired
 subscriptions are removed. A push outage does not repeat a deployment.
+After restoring a state backup, open the panel once on each subscribed device to register it
+with the host again. If you replace the VAPID key, turn notifications off and back on on each device.

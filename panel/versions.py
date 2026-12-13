@@ -29,7 +29,7 @@ def versions():
     try:
         # Keep the observer independent of the ref used for a deployment.
         ref = "refs/agents-panel/available"
-        stack.command("git", "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+        stack.command("git", "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
                       "+refs/heads/main:" + ref, timeout=30)
         current = stack.command("git", "rev-parse", "--verify", ref + "^{commit}")
         compose = stack.command("git", "show", current + ":compose.yml")
