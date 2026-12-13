@@ -17,7 +17,8 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `rules/AGENTS.md` | Rules for all agents: `rules/` mounted read-only as `/etc/agents-rules` (Copilot CLI), linked as `~/.claude/CLAUDE.md` (Claude Code, Grok), `~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Antigravity) |
 | `bin/start-agents` | The agents container's main process: links rules and skills into the home volume, then runs T3 |
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
-| `tests/` | `install-pr-review.sh` (installer, local repository and stub gh), `start-agents.sh` (links in a temporary home), `set-aws-credentials.py` (key input at a pseudo-terminal and from a pipe) |
+| `panel/` | VPN operations panel and its systemd user unit |
+| `tests/` | `tests/run.sh` runs ShellCheck and the startup, installer, credential-input and panel tests |
 
 ## Usage
 ```sh
@@ -62,6 +63,12 @@ Headless use: `agy -p "<prompt>" --model <model>` (`agy models` lists them). It 
 
 ## Updating
 See [UPDATING.md](UPDATING.md).
+
+## VPN operations panel
+
+The [host panel](panel/README.md) shows active T3 tasks, container state, CPU and memory on a phone
+connected to the Arendai VPN. It opens the pr-review dashboard and queues updates for one selected
+instance or for pr-review. The default panel address after host setup is `http://10.8.0.1:8780`.
 
 ## Agent rules
 `rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok, Copilot CLI and Antigravity CLI in every instance.
