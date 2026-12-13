@@ -63,3 +63,20 @@ test("a disconnect after the HTML headers still gives the user a retry link", as
   assert.equal(response.status, 503);
   assert.match(await response.text(), /href="\/"/);
 });
+
+test("push reports the result and opens only the matching local job", async () => {
+  const handlers = {}, id = "a".repeat(32);
+  let notification, opened, pending;
+  const self = {location: {origin}, addEventListener(name, fn) { handlers[name] = fn; },
+    registration: {async showNotification(title, options) { notification = options; }},
+    clients: {async matchAll() { return []; }, async openWindow(url) { opened = url; }}};
+  vm.runInNewContext(script, {self, URL});
+  handlers.push({data: {json: () => ({id, state: "failed"})}, waitUntil(p) { pending = p; }});
+  await pending;
+  assert.equal(notification.body, "Aktualizacja nie powiodła się");
+  for (const [value, expected] of [[id, origin + "/#job-" + id], ["https://example.test", origin + "/"]]) {
+    handlers.notificationclick({notification: {close() {}, data: {id: value}}, waitUntil(p) { pending = p; }});
+    await pending;
+    assert.equal(opened, expected);
+  }
+});

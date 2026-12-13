@@ -27,3 +27,30 @@ h1{line-height:1.15}a{display:inline-block;padding:.75rem 1rem;background:#b6e89
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"}
   })));
 });
+
+self.addEventListener("push", event => {
+  let payload = {};
+  try { payload = event.data?.json() || {}; } catch { /* Show a generic notification. */ }
+  const id = /^[a-f0-9]{32}$/.test(payload.id) ? payload.id : "";
+  const result = {success: "Aktualizacja zakończona", failed: "Aktualizacja nie powiodła się",
+    interrupted: "Aktualizacja przerwana"};
+  event.waitUntil(self.registration.showNotification("Arendai", {
+    body: result[payload.state] || "Nowy wynik aktualizacji", icon: "/icon-192.png",
+    tag: "update-" + id, data: {id}
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const id = event.notification.data?.id;
+  const url = self.location.origin + "/" + (/^[a-f0-9]{32}$/.test(id) ? "#job-" + id : "");
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({type: "window", includeUncontrolled: true});
+    const client = clients.find(c => new URL(c.url).origin === self.location.origin);
+    if (client) {
+      const opened = await client.navigate(url);
+      if (opened) return opened.focus();
+    }
+    return self.clients.openWindow(url);
+  })());
+});

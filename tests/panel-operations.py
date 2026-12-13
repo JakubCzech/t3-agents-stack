@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Exercise durable panel operations with synthetic readings, Git and push services."""
+import base64
+from contextlib import closing
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+from jobs import Busy, Jobs
+import push
+import server
+import stack
+import telemetry
+import versions
+
+
+class Operations(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = self.root / "state.db"
+
+    def test_existing_database_migration_and_atomic_claim_or_cancel(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("CREATE TABLE jobs (id TEXT PRIMARY KEY,target TEXT,state TEXT,stage TEXT,created INTEGER,finished INTEGER)")
+            db.execute("INSERT INTO jobs VALUES ('old','work','queued','',1,NULL)")
+        jobs = Jobs(self.path)
+        self.assertEqual(jobs.take()["mode"], "now")
+        jobs.finish("old", "success", "done")
+        jobs.enqueue("idle", "work", "idle")
+        jobs.enqueue("idle", "work", "idle")
+        with self.assertRaises(Busy):
+            jobs.enqueue("idle", "work", "now")
+        after = Jobs(self.path)
+        self.assertIsNone(after.take())
+        self.assertEqual(after.waiting()["id"], "idle")
+        gate = threading.Barrier(2)
+        def cancel():
+            gate.wait()
+            try:
+                after.cancel("idle")
+            except Busy:
+                pass
+        thread = threading.Thread(target=cancel)
+        thread.start()
+        gate.wait()
+        claimed = after.take("idle")
+        thread.join()
+        self.assertEqual(after.get("idle")["state"], "running" if claimed else "cancelled")
+        if not claimed:
+            after.cancel("idle")
+        self.assertEqual(after.get("old")["state"], "success")
+
+    def test_idle_waits_for_observable_zero_before_build_and_before_recreate(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("idle", "work", "idle")
+        panel = server.Panel(jobs)
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "container_activity", side_effect=[None, {"total": 1}, {"total": 0}]), \
+                patch.object(panel.stop, "wait"):
+            self.assertIsNone(panel.next_job())
+            self.assertIsNone(panel.next_job())
+            self.assertEqual(panel.next_job()["id"], "idle")
+        called = []
+        def command(*args, **kwargs):
+            called.append(args)
+            return "cid running image" if args[1] == "inspect" else "cid"
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "fast_forward", return_value="b" * 40), \
+                patch.object(stack, "command", side_effect=command), \
+                patch.object(stack, "container_activity", return_value=None) as activity:
+            with self.assertRaises(stack.NotIdle) as error:
+                stack.update("work", lambda _: None, idle=True)
+            jobs.defer("idle", str(error.exception))
+            self.assertTrue(any("build" in args for args in called))
+            self.assertFalse(any("up" in args for args in called))
+            activity.assert_called_once_with("cid")
+        self.assertEqual(Jobs(self.path).waiting()["id"], "idle")
+        jobs.cancel("idle")
+        self.assertIsNone(jobs.take("idle"))
+
+    def test_failure_diagnosis_distinguishes_new_stopped_and_unknown(self):
+        for result, fragment in [
+            (["old running", ""], "Poprzedni kontener działa i odpowiada"),
+            (["new running", stack.OperationError()], "Nowy kontener działa, ale test HTTP"),
+            (["old exited"], "Poprzedni kontener: exited"),
+            ([stack.OperationError()], "Nie udało się potwierdzić"),
+        ]:
+            with self.subTest(fragment=fragment), patch.object(stack, "command", side_effect=result):
+                self.assertIn(fragment, stack.diagnosis("agents-work", "old", "work"))
+
+    def test_metric_buckets_units_gaps_expiry_and_restart(self):
+        jobs = Jobs(self.path)
+        def record(at, cpu, memory):
+            telemetry.record(jobs, {"sampled": at, "instances": [{"target": "work", "stats":
+                {"cpu": cpu, "memory": memory + " / 4GiB"}}]})
+        record(6000, "0%", "0B")
+        record(6060, "20%", "512MiB")
+        record(6085, "225%", "1GiB")
+        record(6120, "NaN%", "1MB")
+        record(9600, "30%", "2MB")
+        self.assertEqual(telemetry.history(Jobs(self.path), 9600)["work"],
+                         [[6060, 225.0, 1024.0], [9600, 30.0, 1.91]])
+        self.assertEqual(telemetry.history(jobs, 14000), {})
+
+    def test_versions_follow_origin_without_moving_checkout(self):
+        repo, remote = self.root / "local", self.root / "origin"
+        def git(*args):
+            return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
+        def commit(title):
+            git("-C", remote, "add", ".")
+            git("-C", remote, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                "commit", "-m", title)
+        git("init", "-b", "main", remote)
+        (remote / "compose.yml").write_text("T3_VERSION: ${T3_VERSION:-1.0}")
+        commit("First")
+        git("clone", remote, repo)
+        old = git("-C", repo, "rev-parse", "HEAD")
+        (remote / "compose.yml").write_text("T3_VERSION: ${T3_VERSION:-2.0}")
+        commit("New version")
+        actual = stack.command
+        def command(*args, **kwargs):
+            if args[0] == "docker":
+                if args[1] == "exec":
+                    return "0.9"
+                return old + "|1.0" if args[-1] == "agents-work" else "|"
+            return actual(*args, **kwargs)
+        with patch.object(stack, "ROOT", repo), patch.object(stack, "command", side_effect=command), \
+                patch.object(stack, "inventory", return_value={"work": "agents-work", "legacy": "agents-old"}):
+            result = versions.versions()
+        self.assertEqual(result["main"], {"revision": git("-C", remote, "rev-parse", "HEAD"), "version": "2.0"})
+        self.assertEqual(git("-C", repo, "rev-parse", "HEAD"), old)
+        self.assertEqual(result["instances"]["legacy"], {"version": "0.9", "revision": None})
+        self.assertIn("New version", result["instances"]["work"]["changes"][0])
+
+    def test_push_outbox_retry_without_redeploy_and_unsubscribe(self):
+        jobs = Jobs(self.path)
+        endpoint = "https://web.push.apple.com/example"
+        def encoded(data):
+            return base64.urlsafe_b64encode(data).decode().rstrip("=")
+        sub = push.subscription({"endpoint": endpoint, "keys": {"auth": encoded(bytes(16)),
+                                "p256dh": encoded(b"\x04" + bytes(64))}})
+        for address in ("http://web.push.apple.com/a", "https://127.0.0.1/a", "https://web.push.apple.com.example.org/a",
+                        "https://u@web.push.apple.com/a", "https://web.push.apple.com:42/a"):
+            with self.assertRaises(ValueError):
+                push.endpoint(address)
+        with jobs.db() as db:
+            db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
+        jobs.enqueue("job", "work")
+        jobs.take()
+        jobs.finish("job", "failed", "internal diagnostic")
+        sender = object.__new__(push.Push)
+        sender.vapid, sender.contact, sender.session = None, "mailto:ops@example.org", None
+        sender.send = Mock(side_effect=[OSError(), None])
+        self.assertTrue(sender.deliver(jobs))
+        self.assertFalse(sender.deliver(jobs))
+        with jobs.db() as db:
+            db.execute("UPDATE deliveries SET due=0")
+        self.assertTrue(sender.deliver(jobs))
+        self.assertFalse(sender.deliver(jobs))
+        self.assertEqual(json.loads(sender.send.call_args.kwargs["data"]), {"id": "job", "state": "failed"})
+        self.assertEqual(jobs.get("job")["state"], "failed")
+        jobs.enqueue("another", "work")
+        jobs.take()
+        jobs = Jobs(self.path)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+            db.execute("DELETE FROM subscriptions WHERE endpoint=?", (endpoint,))
+        self.assertFalse(sender.deliver(jobs))
+
+
+if __name__ == "__main__":
+    unittest.main()
