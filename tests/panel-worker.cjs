@@ -63,6 +63,36 @@ test("notification launches preserve the job through login and offline retries",
   assert.ok((await offline.text()).includes('href="' + path + '"'));
 });
 
+test("reloading a previously displayed job preserves it through offline and sign-in retries", async () => {
+  const id = "3".repeat(32), canonical = "/?job=" + id;
+  for (const entry of [canonical, "/?signin&job=" + id, "/#job-" + id]) {
+    const location = new URL(entry, origin), requests = [];
+    const element = {addEventListener() {}, replaceChildren() {}, append() {}, scrollIntoView() {}};
+    const page = vm.createContext({
+      location, history: {replaceState(_state, _title, url) { location.href = new URL(url, location).href; }},
+      document: {getElementById: () => element, createElement: () => ({...element}), addEventListener() {}},
+      window: {addEventListener() {}}, navigator: {userAgent: "test"}, setInterval() {},
+      fetch: async path => {
+        if (path === "/api/status") return new Response(null, {status: 503});
+        requests.push(path);
+        return Response.json({id, target: "work", state: "success", created: 1});
+      }
+    });
+    page.document.querySelectorAll = () => [];
+    for (const file of ["operations.js", "app.js"]) {
+      vm.runInContext(readFileSync(path.join(__dirname, "../panel", file), "utf8"), page);
+    }
+    await vm.runInContext("showLinkedJob([])", page);
+    assert.deepEqual(requests, ["/api/jobs/" + id]);
+    assert.equal(location.href, origin + canonical);
+
+    const offline = await worker(async () => { throw Error("offline"); })(location.href);
+    assert.ok((await offline.text()).includes('href="' + canonical + '"'));
+    const challenge = await worker(async () => new Response(null, {status: 401}))(location.href);
+    assert.equal(challenge.headers.get("location"), origin + "/?signin&job=" + id);
+  }
+});
+
 test("a disconnect after the HTML headers still gives the user a retry link", async () => {
   let stream;
   const body = new ReadableStream({start(controller) { stream = controller; }});

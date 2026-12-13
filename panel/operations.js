@@ -65,10 +65,24 @@ function drawMetrics() {
   }
 }
 
+function readJobLink() {
+  const query = /^\?(?:signin&)?job=([a-f0-9]{32})$/.exec(location.search);
+  const legacy = /^#job-([a-f0-9]{32})$/.exec(location.hash);
+  const id = query?.[1] || legacy?.[1];
+  // Keep the ID in the request URL so a later reload can recover it offline or after login.
+  if (id && (location.search !== "?job=" + id || location.hash)) {
+    history.replaceState(null, "", "/?job=" + id);
+  } else if (location.search === "?signin") {
+    history.replaceState(null, "", "/" + location.hash);
+  }
+  return id;
+}
+
 let selectedJobs = [], linkedRequest = 0, lastScrolled = "";
+let linkedJob = readJobLink();
 async function showLinkedJob(jobs = selectedJobs) {
   selectedJobs = jobs;
-  const id = /^#job-([a-f0-9]{32})$/.exec(location.hash)?.[1];
+  const id = linkedJob;
   const ticket = ++linkedRequest;
   const detail = byId("linked-job");
   detail.replaceChildren();
@@ -90,7 +104,14 @@ async function showLinkedJob(jobs = selectedJobs) {
     lastScrolled = id;
   }
 }
-window.addEventListener("hashchange", () => showLinkedJob());
+function followJobLink() {
+  const id = readJobLink();
+  if (id === linkedJob) return;
+  linkedJob = id;
+  showLinkedJob();
+}
+window.addEventListener("popstate", followJobLink);
+window.addEventListener("hashchange", followJobLink);
 document.getElementById("metric-target").addEventListener("change", drawMetrics);
 
 let publicKey, deviceSubscription, working = false, registration;
