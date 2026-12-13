@@ -1,0 +1,54 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const {readFileSync} = require("node:fs");
+const path = require("node:path");
+const {test} = require("node:test");
+const vm = require("node:vm");
+
+const origin = "https://10.8.0.1:8780";
+const script = readFileSync(path.join(__dirname, "../panel/sw.js"), "utf8");
+
+function worker(fetch, abortSignal = AbortSignal) {
+  const handlers = {};
+  const self = {location: {origin}, addEventListener(name, fn) { handlers[name] = fn; }};
+  vm.runInNewContext(script, {self, fetch, Response, AbortSignal: abortSignal});
+  return (url = "/", method = "GET", mode = "navigate") => {
+    let response;
+    handlers.fetch({request: {url: new URL(url, origin).href, method, mode},
+      respondWith(result) { response = result; }});
+    return response;
+  };
+}
+
+test("online launch preserves the response and sends sign-in to a browser navigation", async () => {
+  const online = new Response("panel");
+  assert.equal(await worker(async () => online)(), online);
+  const challenge = await worker(async () => new Response(null, {status: 401}))();
+  assert.equal(challenge.status, 302);
+  assert.equal(challenge.headers.get("location"), origin + "/?signin");
+});
+
+test("a stalled or disconnected launch shows the retry page", async () => {
+  const controller = new AbortController();
+  const clock = {timeout(ms) { assert.equal(ms, 8000); return controller.signal; }};
+  const stalled = worker((request, {signal}) => new Promise((resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), {once: true});
+  }), clock)();
+  controller.abort();
+  const disconnected = worker(async () => { throw new TypeError("Network unavailable"); })();
+  for (const response of await Promise.all([stalled, disconnected])) {
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.match(await response.text(), /href="\/"/);
+  }
+});
+
+test("sign-in, the API, review links and non-navigation requests bypass the worker", () => {
+  const dispatch = worker(() => assert.fail("unexpected fetch"));
+  for (const url of ["/?signin", "/api/status", "/pr-review", "https://example.test/"]) {
+    assert.equal(dispatch(url), undefined);
+  }
+  assert.equal(dispatch("/api/updates", "POST"), undefined);
+  assert.equal(dispatch("/", "GET", "same-origin"), undefined);
+});

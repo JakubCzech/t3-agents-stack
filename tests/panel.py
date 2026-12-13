@@ -241,6 +241,8 @@ class PanelTests(unittest.TestCase):
                 with closing(http.client.HTTPSConnection(*httpd.server_address, context=context)) as client:
                     client.request(method, path, body, headers)
                     response = client.getresponse()
+                    if response.status == 401:
+                        self.assertEqual(response.getheader("WWW-Authenticate"), 'Basic realm="Arendai", charset="UTF-8"')
                     return response.status, response.getheader("Content-Type"), response.read()
 
             try:
@@ -256,7 +258,11 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))
                 self.assertEqual(send("GET", "/sw.js")[:2], (200, "text/javascript; charset=utf-8"))
                 self.assertEqual(send("GET", "/manifest.webmanifest", Host="unknown")[0], 403)
-                for url in ("/", "/?signin", "/api/status", "/pr-review"):
+                for url in ("/", "/?signin"):
+                    status, mime, body = send("GET", url)
+                    self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
+                    self.assertIn(b'href="/?signin"', body)
+                for url in ("/api/status", "/pr-review"):
                     self.assertEqual(send("GET", url)[0], 401)
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}

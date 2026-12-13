@@ -130,7 +130,15 @@ class Handler(BaseHTTPRequestHandler):
         if method.lower() == "basic" and hmac.compare_digest(
                 hashlib.sha256(credentials).digest(), self.server.digest):
             return True
-        self.reply(401, headers=[("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')])
+        challenge = [("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')]
+        if self.command == "GET" and self.path in ("/", "/?signin"):
+            body = """<!doctype html><html lang="pl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
+<title>Arendai · Logowanie</title><main><h1>Zaloguj się do panelu</h1>
+<p><a href="/?signin">Zaloguj ponownie</a></p></main></html>"""
+            self.reply(401, body.encode(), "text/html; charset=utf-8", challenge)
+        else:
+            self.reply(401, headers=challenge)
         return False
 
     def do_GET(self):

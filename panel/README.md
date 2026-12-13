@@ -66,8 +66,8 @@ Safari requires a secure origin to run the service worker, even over WireGuard.
    Launch **Arendai** once while connected. The Home Screen app may ask for the panel login again.
    [Apple's iPhone guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
-After the first successful service worker registration, opening the app without a connection shows
-a retry link. Task titles, telemetry, review links and update requests always come from the live
+After the first successful service worker registration, a failed connection or eight seconds
+without a response at launch shows a retry link. Task titles, telemetry, review links and update requests always come from the live
 panel. The app does not cache those responses or queue updates on the phone.
 
 ## What the phone shows

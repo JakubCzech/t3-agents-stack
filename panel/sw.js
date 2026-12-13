@@ -8,7 +8,7 @@ self.addEventListener("fetch", event => {
       request.url !== self.location.origin + "/") return;
 
   // Only a failed launch gets a fallback. Live data and update requests always use the network.
-  event.respondWith(fetch(request).then(response => {
+  event.respondWith(fetch(request, {signal: AbortSignal.timeout(8000)}).then(response => {
     // Let the browser handle the Basic challenge as a top-level navigation, outside this worker route.
     return response.status === 401 ? Response.redirect(self.location.origin + "/?signin") : response;
   }).catch(() => new Response(`<!doctype html>

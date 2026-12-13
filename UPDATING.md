@@ -54,7 +54,7 @@ The image is amd64-only (downloaded binaries are x86_64).
 ## 2. Bump versions
 Edit the defaults in `compose.yml`, e.g. `T3_VERSION:-0.1.14`.
 Before rebuilding, run `tests/run.sh` to run the same checks as CI. It uses Bash, Git, ShellCheck,
-Python 3, OpenSSL 1.1.1 or later (for the temporary HTTPS test certificate) and util-linux
+Python 3, Node.js 18 or later, OpenSSL 1.1.1 or later (for the temporary HTTPS test certificate) and util-linux
 (`flock` and `setsid`) on Linux.
 
 ## 3. Keep the current image for rollback
