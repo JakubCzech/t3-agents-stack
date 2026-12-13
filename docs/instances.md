@@ -1,0 +1,81 @@
+# T3 instances
+
+Run these commands from the deployment checkout on the Docker host.
+
+## Usage
+```sh
+./agentctl list
+./agentctl work ps | logs -f | restart | down
+./agentctl work exec claude           # or, from zsh: agents claude / agents @work claude
+./agentctl work pair minis            # T3 pairing token (5 min) with the published address (BIND_IP:T3_PORT)
+```
+
+## New instance
+```sh
+./agentctl new priv 3774
+sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
+./agentctl priv up -d
+./agentctl priv exec claude auth login
+./agentctl priv exec codex login --device-auth
+./agentctl priv exec grok login --device-auth
+./agentctl priv exec copilot login --device-code   # needs a Copilot subscription; the token is kept in ~/.copilot
+./agentctl priv exec agy                            # Antigravity: prints a sign-in URL, paste the code back (see below)
+./agentctl priv exec cat /home/dev/.ssh/id_ed25519.pub   # after creating it, add to GitHub
+./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
+./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
+```
+Open `http://10.8.0.1:<port>` over the VPN and pair with `./agentctl <name> pair`.
+
+Grok in T3 is the **Grok Build** provider (driver `cursor`, built into T3; it does not use the `grok` CLI).
+It is off by default and the mobile app cannot toggle it, so enable it on the server, then sign in from the app:
+```sh
+./agentctl <name> exec sh -c 'printf "%s\n" "{\"providerInstances\":{\"cursor\":{\"driver\":\"cursor\",\"enabled\":true}}}" > ~/.t3/userdata/settings.json'
+docker restart agents-<name>
+```
+(The plain "Grok" provider entry is locked off in T3 0.1.14.)
+Inside a new instance create its GitHub key once:
+`ssh-keygen -t ed25519 -N "" -C agents-<name>@vps -f ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts`
+
+Antigravity CLI (`agy`) has no login subcommand: the first interactive `agy` prints an authorization URL; open
+it, sign in with the Google account and paste the code back. Settings and state live in `~/.gemini` (home volume).
+Google's docs keep the token in the OS keyring (Secret Service), which the container does not run; if sign-in
+fails with a keyring error, use an API key instead: `{"modelProvider": "gemini"}` in
+`~/.gemini/antigravity-cli/settings.json` plus `GEMINI_API_KEY` in the environment. Not tested in this image yet.
+Headless use: `agy -p "<prompt>" --model <model>` (`agy models` lists them). It is not a T3 provider.
+
+## Agent rules
+`rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok, Copilot CLI and Antigravity CLI in every instance.
+The `rules/` directory is mounted read-only as `/etc/agents-rules` (Copilot CLI reads it there); at start the
+container's main process (`bin/start-agents`) links `~/.claude/CLAUDE.md` (Claude Code, Grok),
+`~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Antigravity CLI) to it. Edit the file here or `git pull`: running agents see the new rules at once,
+no restart needed (a new session or a tool's next read of the file picks them up).
+An instance can use its own rules by setting `RULES_DIR=/path/to/dir` (a directory with `AGENTS.md`) in
+`instances/<name>.env`; `agentctl up` refuses to start if it has no `AGENTS.md`, or if the old `RULES_FILE`
+setting is still there. At container startup, a missing or unreadable rule file or a failed rule link
+stops T3 from starting. Compose retries automatically. Use `./agentctl <name> logs` to find the path
+that needs repair.
+A real file already at one of the linked paths in an instance's home volume is kept as `<name>.local-<date>`
+(nothing is deleted); move rules you still need into `AGENTS.md`.
+
+`start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
+from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). A failed skills link
+produces a warning and T3 starts. Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
+Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
+`./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
+Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
+Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also has an ACP agent provider
+(driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
+
+## Private package index
+Every instance mounts `PACKAGE_INDEX_DIR` (default `./package-index`, empty: PyPI) read-only as
+`/etc/package-index`, where pip and uv look for their system configuration (`XDG_CONFIG_DIRS`). A host job
+writes `pip/pip.conf` and `uv/uv.toml` there (the index, with a short-lived token in its URL) and renews them
+in place, so no restart is needed after the first `./agentctl <name> up -d --force-recreate`.
+Details: [package-index/README.md](../package-index/README.md). Agents never get the credentials that mint the token.
+
+## Private CAs
+Services with their own certificate authority (e.g. an MCP server on the VPN) need it trusted by every tool.
+Every instance mounts `EXTRA_CA_DIR` (default `./extra-ca`, an empty `ca.pem`) read-only as `/etc/agents-ca`;
+Node tools add `ca.pem` through `NODE_EXTRA_CA_CERTS`, the others find it through
+`SSL_CERT_DIR=/etc/ssl/certs:/etc/agents-ca` (OpenSSL clients need the hash links of `openssl rehash <dir>`).
+Details: [extra-ca/README.md](../extra-ca/README.md).
