@@ -5,8 +5,9 @@ The panel runs on the Docker host and stays available while an agent container r
 
 ## Set up the host
 
-Use the deployment account that normally runs `agentctl`. It needs Python 3.9 or later, Git access to
-`origin`, Docker with Compose v2 supporting `ps --no-trunc` and `up --wait-timeout`, and `jq`.
+Use the deployment account that normally runs `agentctl`. It needs Python 3.9 or later, Git 2.29
+or later with access to `origin`, Docker with Compose v2 supporting `ps --no-trunc` and
+`up --wait-timeout`, and `jq`.
 Anyone with the panel password can read task titles,
 open the authenticated review dashboard and interrupt a running service by updating it.
 Keep the deployment checkout and instance configuration writable only by trusted host operators.

@@ -171,6 +171,20 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(retry.call_count, 2)
         deploy.assert_called_once()
 
+    def test_stage_write_failure_and_shutdown_preserve_completed_update(self):
+        self.jobs.enqueue("id", "work")
+        panel = server.Panel(self.jobs)
+
+        def deploy(target, record_stage):
+            self.assertEqual(target, "work")
+            record_stage("Building")
+            panel.stop.set()
+
+        with patch.object(self.jobs, "stage", side_effect=sqlite3.OperationalError()), \
+                patch.object(stack, "update", side_effect=deploy):
+            panel.work()
+        self.assertEqual(self.jobs.recent()[0]["state"], "success")
+
     def test_authenticated_http_and_job_retries(self):
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
             httpd.authority = f"127.0.0.1:{httpd.server_port}"

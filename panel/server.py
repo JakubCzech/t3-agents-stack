@@ -54,8 +54,14 @@ class Panel:
             if not job:
                 self.stop.wait(1)
                 continue
+            def record_stage(stage):
+                try:
+                    self.jobs.stage(job["id"], stage)
+                except sqlite3.Error:
+                    print("Could not save update progress.", file=sys.stderr, flush=True)
+
             try:
-                stack.update(job["target"], lambda stage: self.jobs.stage(job["id"], stage))
+                stack.update(job["target"], record_stage)
             except stack.OperationError as exc:
                 state, message = "failed", str(exc)
             except Exception:
@@ -63,11 +69,13 @@ class Panel:
             else:
                 state, message = "success", "Usługa odpowiada po aktualizacji."
             # Retry persisting the result, never the deployment itself.
-            while not self.stop.is_set():
+            while True:
                 try:
                     self.jobs.finish(job["id"], state, message)
                     break
                 except sqlite3.Error:
+                    if self.stop.is_set():
+                        return
                     self.wait_for_database()
 
     def wait_for_database(self):
