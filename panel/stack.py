@@ -163,6 +163,15 @@ class NotIdle(OperationError):
     pass
 
 
+def configured_container(target, *, idle):
+    try:
+        return inventory().get(target)
+    except OSError as exc:
+        if idle:
+            raise NotIdle("Oczekiwanie na dostęp do konfiguracji instancji.") from exc
+        raise OperationError("Nie udało się odczytać konfiguracji instancji.") from exc
+
+
 def require_idle(container):
     try:
         sample = container_activity(container)
@@ -193,7 +202,7 @@ def diagnosis(container, original_id, target):
 
 def update(target, stage, *, idle=False):
     stage("Sprawdzanie stanu kontenera")
-    container = inventory().get(target)
+    container = configured_container(target, idle=idle)
     if not container:
         if idle:
             raise NotIdle("Instancja jest niedostępna.")
@@ -223,7 +232,7 @@ def apply_update(target, container, previous, stage, idle):
     # Compose derives its project from the env file, which can disagree with its filename.
     service = "reviewer" if target == "reviewer" else "agents"
     selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", service)
-    if inventory().get(target) != container or previous[0] not in selected.splitlines():
+    if configured_container(target, idle=idle) != container or previous[0] not in selected.splitlines():
         note = " Katalog wdrożeniowy jest już zsynchronizowany z main." if target != "reviewer" else ""
         raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera." + note)
     if target == "reviewer":

@@ -96,8 +96,8 @@ interrupted. Check the target before submitting it again.
   recreates just that running instance and checks the T3 HTTP response. Other running containers
   continue on their current image. The new image tag and deployment checkout are shared, so other
   instances can pick them up on their next recreation and shared bind-mounted files can change immediately.
-  Active sessions on the selected instance can be interrupted. For manual recovery see [UPDATING.md](../UPDATING.md#rollback)
-  and use the per-instance backup tag in place of `agents:prev`.
+  Active sessions on the selected instance can be interrupted. For recovery use the
+  [panel rollback tag](#recover-a-t3-instance).
 - **pr-review.** The worker applies the reviewer's configured local image, runs the existing
   `install-pr-review` installer against its configured repository's default branch, restarts the
   service and checks its key-protected HTTP endpoint. Active reviews can be interrupted. If the
@@ -128,8 +128,8 @@ its immediate update action.
 ## Build versions and metrics
 
 The panel fetches approved `main` to a separate Git reference every five minutes and after a job
-finishes. This check leaves the deployment checkout in place. The panel fetches to its own refs,
-so a regular `git fetch origin` refreshes the host's local `origin/main` for manual comparisons. Each T3 card shows the installed
+finishes. This check leaves the deployment checkout in place. Run `git fetch origin` to refresh
+the host's local `origin/main` before a manual comparison. Each T3 card shows the installed
 version and revision, the default version and revision available on main, and up to five recent
 commit subjects when the deployed revision is an ancestor. Instance build arguments can override
 the default version. A failed fetch makes the available version unknown.
@@ -140,7 +140,8 @@ revision show an unknown commit until a labeled image is deployed.
 
 Select an instance above the hour chart. CPU is Docker's percentage and can exceed 100% across
 multiple cores. RAM is the memory in use in MiB. The host stores the last valid measurement in
-each minute and expires old points after one hour. Gaps mean no measurement was available.
+each minute and expires old points after one hour. The displayed maximum is the highest of
+those retained readings. Gaps mean no measurement was available.
 
 ## Failed updates
 
@@ -149,6 +150,24 @@ recreating or checking HTTP failed. Where the original container ID was availabl
 inspects the target again and probes HTTP. It reports whether the original or replacement container
 responds, is stopped, or could not be verified. This is a point-in-time check. Raw logs remain on
 the host. Inspect them with `./agentctl <name> logs --tail 50` before choosing a retry or rollback.
+
+### Recover a T3 instance
+
+The panel saves the image of the running container as `arendai-rollback/agents-<name>:previous`
+before every build. Even a failed build refreshes this tag, so it identifies the image in use
+when that attempt began. If diagnostics confirm that the original container still serves HTTP,
+it is already running that image. To recreate an instance from the saved image, first restore
+any required matching Compose or mounted configuration from the saved deployment revision.
+Use the per-instance rollback tag and the configured image name (default `agents:latest`).
+For an instance named `work` using the default image, run:
+
+```sh
+docker image tag arendai-rollback/agents-work:previous agents:latest
+./agentctl work up -d --no-deps --force-recreate --no-build --pull never --wait agents
+```
+
+This recreates `work`. Other running instances keep their images, and later recreations using
+the shared tag pick up the restored image.
 
 ## Update notifications
 
@@ -179,7 +198,8 @@ powiadomienia** on that device to unsubscribe. Allow outbound HTTPS to the brows
 
 Subscribed devices receive the outcome of stack updates. The encrypted message contains the job ID
 and outcome. Open it over VPN to see job details after authentication. Delivery is best effort.
-Pending deliveries survive a service restart and retry transient failures with backoff. Expired
-subscriptions are removed. A push outage does not repeat a deployment.
+Pending deliveries survive a service restart. The sender makes up to six attempts within one hour,
+with increasing delays between attempts. After that, the result remains in the panel history.
+Expired subscriptions are removed. A push outage does not repeat a deployment.
 After restoring a state backup, open the panel once on each subscribed device to register it
 with the host again. If you replace the VAPID key, turn notifications off and back on on each device.

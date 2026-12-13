@@ -78,13 +78,12 @@ class Panel:
         if not waiting:
             return self.jobs.take()
         try:
-            container = stack.inventory().get(waiting["target"])
+            container = stack.configured_container(waiting["target"], idle=True)
             if not container:
                 raise stack.NotIdle("Instancja jest niedostępna.")
             stack.require_idle(container)
-        except (stack.NotIdle, OSError) as exc:
-            reason = str(exc) if isinstance(exc, stack.NotIdle) else "Oczekiwanie na dostęp do konfiguracji instancji."
-            self.jobs.defer(waiting["id"], reason)
+        except stack.NotIdle as exc:
+            self.jobs.defer(waiting["id"], str(exc))
             self.stop.wait(10)
             return None
         return self.jobs.take(waiting["id"])
@@ -123,6 +122,7 @@ class Panel:
                 try:
                     if state == "queued":
                         self.jobs.defer(job["id"], message)
+                        self.stop.wait(10)
                     else:
                         self.jobs.finish(job["id"], state, message)
                         self.refresh_versions.set()

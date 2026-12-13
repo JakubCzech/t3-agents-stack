@@ -106,6 +106,21 @@ class Operations(unittest.TestCase):
         self.assertEqual(jobs.get("idle")["stage"], "New task during build")
         jobs.cancel("idle")
 
+    def test_idle_job_waits_if_configuration_becomes_unreadable_after_claim(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("idle", "work", "idle")
+        panel = server.Panel(jobs)
+        def inventory():
+            if jobs.get("idle")["state"] == "running":
+                panel.stop.set()
+                raise PermissionError()
+            return {"work": "agents-work"}
+        with patch.object(stack, "inventory", side_effect=inventory), patch.object(stack, "require_idle"), \
+                patch.object(stack, "command") as command:
+            panel.work()
+        command.assert_not_called()
+        self.assertEqual(jobs.waiting()["id"], "idle")
+
     def test_failure_diagnosis_distinguishes_new_stopped_and_unknown(self):
         for result, fragment in [
             (["old running", ""], "Poprzedni kontener działa i odpowiada"),
