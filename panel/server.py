@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Arendai operations panel. Run on the Docker host with the deployment account."""
+
+import argparse
+import base64
+import binascii
+import fcntl
+import hashlib
+import hmac
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+import threading
+
+from jobs import Busy, Jobs
+import stack
+
+
+ASSETS = {"/": ("text/html; charset=utf-8", "index.html"),
+          "/app.css": ("text/css; charset=utf-8", "app.css"),
+          "/app.js": ("text/javascript; charset=utf-8", "app.js")}
+
+
+class Panel:
+    def __init__(self, jobs):
+        self.jobs = jobs
+        self.status = {"instances": [], "sampled": None, "issue": "Pobieranie danych z hosta…"}
+        self.stop = threading.Event()
+
+    def sample(self):
+        try:
+            self.status = stack.snapshot()
+        except (stack.OperationError, OSError, ValueError):
+            self.status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
+
+    def observe(self):
+        while not self.stop.is_set():
+            self.sample()
+            self.stop.wait(12)
+
+    def work(self):
+        while not self.stop.is_set():
+            job = self.jobs.take()
+            if not job:
+                self.stop.wait(1)
+                continue
+            try:
+                stack.update(job["target"], lambda stage: self.jobs.stage(job["id"], stage))
+            except stack.OperationError as exc:
+                self.jobs.finish(job["id"], "failed", str(exc))
+            except Exception:
+                self.jobs.finish(job["id"], "failed", "Nieoczekiwany błąd aktualizacji.")
+            else:
+                self.jobs.finish(job["id"], "success", "Usługa odpowiada po aktualizacji.")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(8)
+
+    def log_message(self, *_):
+        pass  # URLs and authorization headers must never reach the access log.
+
+    def reply(self, code, body=b"", content_type="application/json; charset=utf-8", headers=()):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; "
+                         "base-uri 'none'; form-action 'none'; object-src 'none'; img-src 'self' data:")
+        for key, value in headers:
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def authorized(self):
+        if self.headers.get("Host") != self.server.authority:
+            self.reply(403)
+            return False
+        method, _, encoded = self.headers.get("Authorization", "").partition(" ")
+        try:
+            credentials = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            credentials = b""
+        if method.lower() == "basic" and hmac.compare_digest(
+                hashlib.sha256(credentials).digest(), self.server.digest):
+            return True
+        self.reply(401, headers=[("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')])
+        return False
+
+    def do_GET(self):
+        if not self.authorized():
+            return
+        if self.path in self.server.assets:
+            mime, data = self.server.assets[self.path]
+            self.reply(200, data, mime)
+        elif self.path == "/api/status":
+            panel = self.server.panel
+            self.reply(200, {**panel.status, "jobs": panel.jobs.recent()})
+        elif self.path == "/pr-review":
+            try:
+                url = stack.review_url(self.server.server_address[0])
+            except stack.OperationError as exc:
+                self.reply(503, str(exc).encode(), "text/plain; charset=utf-8")
+                return
+            self.reply(303, headers=[("Location", url)])
+        else:
+            self.reply(404)
+
+    def do_POST(self):
+        if not self.authorized():
+            return
+        if self.path != "/api/updates":
+            self.reply(404)
+            return
+        if (self.headers.get("Origin") != "http://" + self.server.authority
+                or self.headers.get_content_type() != "application/json"):
+            self.reply(403)
+            return
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 512:
+                raise ValueError
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict) or set(body) != {"target", "id"}:
+                raise ValueError
+            target, job_id = body["target"], body["id"]
+            if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id):
+                raise ValueError
+            if not isinstance(target, str) or target not in stack.inventory():
+                raise ValueError
+            self.server.panel.jobs.enqueue(job_id, target)
+        except (ValueError, UnicodeError):
+            self.reply(400, {"error": "Niepoprawne zlecenie lub nieznana instancja."})
+        except Busy as exc:
+            self.reply(409, {"error": str(exc)})
+        else:
+            self.reply(202, {"id": job_id})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bind", default="10.8.0.1", help="WireGuard IPv4 address or loopback")
+    parser.add_argument("--port", type=int, default=8780)
+    parser.add_argument("--password-file", type=Path, required=True)
+    parser.add_argument("--state-dir", type=Path, default=Path.home() / ".local/state/agents-panel")
+    args = parser.parse_args()
+    addr = ipaddress.IPv4Address(args.bind)
+    allowed = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
+    if not any(addr in ipaddress.ip_network(net) for net in allowed) or not 1 <= args.port <= 65535:
+        parser.error("select an RFC 1918 or loopback IPv4 address and a valid port")
+    mode = args.password_file.stat().st_mode
+    if not stat.S_ISREG(mode) or mode & 0o077:
+        parser.error("the password file must be a regular file readable only by its owner")
+    password = args.password_file.read_bytes().rstrip(b"\r\n")
+    if len(password) < 16:
+        parser.error("set a password of at least 16 bytes")
+    os.umask(0o077)
+    args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (args.state_dir / "service.lock").open("a") as lock, ThreadingHTTPServer((str(addr), args.port), Handler) as server:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        server.authority = f"{addr}:{args.port}" if args.port != 80 else str(addr)
+        server.digest = hashlib.sha256(b"admin:" + password).digest()
+        server.assets = {url: (mime, Path(__file__).with_name(name).read_bytes())
+                         for url, (mime, name) in ASSETS.items()}
+        server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"))
+        for task in (server.panel.observe, server.panel.work):
+            threading.Thread(target=task, daemon=True).start()
+        print(f"Agents panel listening on http://{server.authority}", file=sys.stderr, flush=True)
+        try:
+            server.serve_forever()
+        finally:
+            server.panel.stop.set()
+
+
+if __name__ == "__main__":
+    main()

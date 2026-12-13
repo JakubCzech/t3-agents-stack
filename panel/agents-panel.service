@@ -1,0 +1,14 @@
+[Unit]
+Description=Arendai agents operations panel
+
+[Service]
+Type=simple
+WorkingDirectory=%h/agents
+ExecStart=/usr/bin/python3 %h/agents/panel/server.py --bind 10.8.0.1 --port 8780 --password-file %h/.config/agents-panel/password
+Restart=on-failure
+RestartSec=10
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

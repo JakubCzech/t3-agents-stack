@@ -1,0 +1,152 @@
+"use strict";
+const byId = id => document.getElementById(id);
+const clock = value => new Date(value).toLocaleTimeString("pl-PL", {hour: "2-digit", minute: "2-digit"});
+const states = {
+  running: "Działa", restarting: "Restart", exited: "Zatrzymana", paused: "Wstrzymana",
+  created: "Utworzona", dead: "Awaria", absent: "Nieutworzona", removing: "Usuwana",
+};
+const phases = {queued: "W kolejce", running: "W toku", success: "Gotowe", failed: "Błąd", interrupted: "Przerwano"};
+const taskStates = {queued: "W kolejce", preparing: "Przygotowanie", starting: "Uruchamianie", running: "W toku", waiting: "Oczekuje"};
+let request = null;
+let sending = false;
+let pending = false;
+let signature = "";
+
+function node(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+
+function badge(text, kind) { return node("span", text, "badge " + kind); }
+function empty(text) { return node("p", text, "empty"); }
+function issue(text) {
+  byId("issue").textContent = text || "";
+  byId("issue").hidden = !text;
+}
+function openUpdate(target) {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  request = {target, id: Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("")};
+  byId("dialog-title").textContent = "Aktualizacja · " + target;
+  byId("detail").textContent = target === "reviewer"
+    ? "Przywrócenie kontenera z konfiguracji hosta i instalacja najnowszego pr-review mogą przerwać trwające recenzje."
+    : "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
+  byId("feedback").textContent = "";
+  byId("confirm").showModal();
+}
+function updateButton(instance, disabled) {
+  const button = node("button", "Aktualizuj");
+  button.type = "button";
+  button.disabled = disabled || instance.state !== "running";
+  button.setAttribute("aria-label", "Aktualizuj " + instance.target);
+  button.addEventListener("click", () => openUpdate(instance.target));
+  return button;
+}
+function reading(label, value) {
+  const el = node("span");
+  el.append(node("small", label), document.createTextNode(value ?? "—"));
+  return el;
+}
+function card(instance, busy) {
+  const item = node("article", undefined, "card");
+  const header = node("div", undefined, "card-head");
+  header.append(node("h3", instance.target), badge(states[instance.state] || instance.state,
+    instance.state === "running" ? "good" : "warn"));
+  const readings = node("div", undefined, "readings");
+  readings.append(reading("CPU", instance.stats?.cpu), reading("RAM", instance.stats?.memory),
+    reading("Zadania", instance.activity?.total));
+  const controls = node("div", undefined, "controls");
+  controls.append(updateButton(instance, busy));
+  item.append(header, readings, controls);
+  return item;
+}
+
+function render(data) {
+  byId("timestamp").textContent = data.sampled ? "Pomiar o " + clock(data.sampled * 1000) : "Brak pomiaru";
+  issue(data.issue);
+  const key = JSON.stringify([data.instances, data.jobs, data.issue]);
+  if (key === signature) return;
+  signature = key;
+  const agents = data.instances.filter(i => i.target !== "reviewer");
+  const online = agents.filter(i => i.state === "running");
+  const unknown = online.some(i => !i.activity);
+  const busy = Boolean(data.issue) || data.jobs.some(j => ["queued", "running"].includes(j.state));
+  const review = data.instances.find(i => i.target === "reviewer");
+  const total = online.reduce((n, i) => n + (i.activity?.total || 0), 0);
+  byId("online").textContent = data.sampled ? online.length + " / " + agents.length : "—";
+  byId("active").textContent = !data.sampled || (unknown && !total) ? "—" : total + (unknown ? "+" : "");
+  byId("review-state").textContent = review ? (states[review.state] || review.state) : "—";
+  byId("instances").replaceChildren(...(agents.length ? agents.map(i => card(i, busy))
+    : [empty(data.sampled ? "Brak skonfigurowanych instancji T3." : "Oczekiwanie na dane z hosta.")]));
+  const tasks = [];
+  for (const i of online) {
+    for (const t of i.activity?.tasks || []) {
+      const el = node("div", undefined, "row");
+      el.append(node("p", t.title || "Zadanie bez tytułu", "row-title"),
+        node("p", [i.target, t.provider, taskStates[t.status] || t.status, clock(t.since)].filter(Boolean).join(" · "), "meta"));
+      tasks.push(el);
+    }
+    if (i.activity && i.activity.total > i.activity.tasks.length) {
+      tasks.push(empty(i.target + " · Pokazano 25 ostatnio rozpoczętych zadań."));
+    }
+  }
+  if (unknown || !data.sampled) tasks.push(empty("Dane o zadaniach są częściowo lub chwilowo niedostępne."));
+  byId("tasks").replaceChildren(...(tasks.length ? tasks : [empty("Brak trwających zadań.")]));
+  const controls = node("div", undefined, "controls");
+  if (review?.state === "running") {
+    const link = node("a", "Otwórz pr-review ↗", "action primary");
+    link.href = "/pr-review"; link.target = "_blank"; link.rel = "noopener noreferrer";
+    controls.append(link);
+  }
+  if (review) controls.append(updateButton(review, busy));
+  else controls.append(node("span", data.sampled ? "Usługa nie jest skonfigurowana." : "Oczekiwanie na dane.", "meta"));
+  byId("review-tools").replaceChildren(controls);
+  byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(job => {
+    const row = node("div", undefined, "row");
+    const head = node("div", undefined, "row-head");
+    const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
+    head.append(node("strong", job.target === "reviewer" ? "pr-review" : job.target), badge(phases[job.state], kind));
+    row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
+      (job.stage ? " · " + job.stage : ""), "meta"));
+    return row;
+  }) : [empty("Brak zleconych aktualizacji.")]));
+}
+
+async function refresh() {
+  if (pending) return;
+  pending = true;
+  try {
+    const res = await fetch("/api/status", {cache: "no-store"});
+    if (!res.ok) throw Error();
+    render(await res.json());
+  } catch {
+    issue("Nie można odświeżyć danych. Sprawdź połączenie z VPN.");
+    signature = "";
+    document.querySelectorAll(".controls button").forEach(button => { button.disabled = true; });
+  } finally { pending = false; }
+}
+
+byId("cancel").addEventListener("click", () => byId("confirm").close());
+byId("confirm").addEventListener("cancel", e => { if (sending) e.preventDefault(); });
+byId("submit").addEventListener("click", async () => {
+  if (sending || !request) return;
+  sending = true;
+  byId("submit").disabled = byId("cancel").disabled = true;
+  try {
+    const res = await fetch("/api/updates", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(request)});
+    if (!res.ok) {
+      const error = await res.json().catch(() => ({}));
+      throw Error(error.error || "Serwer odrzucił zlecenie.");
+    }
+    byId("confirm").close();
+    await refresh();
+  } catch (error) {
+    byId("feedback").textContent = error instanceof TypeError
+      ? "Brak odpowiedzi. Możesz ponowić to samo zlecenie." : error.message;
+  } finally { sending = false; byId("submit").disabled = byId("cancel").disabled = false; }
+});
+refresh();
+setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });

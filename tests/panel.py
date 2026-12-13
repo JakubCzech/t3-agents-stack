@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Exercise the host panel using temporary state and simulated engine responses."""
+
+import base64
+from contextlib import closing
+import hashlib
+import http.client
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
+import activity
+from jobs import Jobs
+import server
+import stack
+
+
+class PanelTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        for folder in ("instances", "reviewer"):
+            (self.root / folder).mkdir()
+        (self.root / "instances/work.env").touch()
+        (self.root / "reviewer/reviewer.env").touch()
+        self.jobs = Jobs(self.root / "jobs.sqlite")
+        repo = patch.object(stack, "ROOT", self.root)
+        repo.start()
+        self.addCleanup(repo.stop)
+
+    def test_activity_filters_and_caps_without_reading_conversations(self):
+        path = self.root / "t3.sqlite"
+        with closing(sqlite3.connect(path)) as db, db:
+            db.executescript("""
+                CREATE TABLE orchestration_v2_projection_threads (thread_id, title, deleted_at);
+                CREATE TABLE orchestration_v2_projection_runs (thread_id, provider, status, requested_at, completed_at);
+                INSERT INTO orchestration_v2_projection_threads VALUES (1,'Visible',NULL),(2,'Deleted',1);
+                INSERT INTO orchestration_v2_projection_runs VALUES (2,'x','running',1,NULL),(1,'x','completed',1,2);
+            """)
+            db.executemany("INSERT INTO orchestration_v2_projection_runs VALUES (1,'codex','waiting',?,NULL)",
+                           [(i,) for i in range(30)])
+        result = activity.activity(path)
+        self.assertEqual((result["total"], len(result["tasks"])), (30, 25))
+        self.assertEqual(result["tasks"][0], dict(title="Visible", provider="codex", status="waiting", since=29))
+        with self.assertRaises(sqlite3.OperationalError):
+            activity.activity(self.root / "missing.db")
+        self.assertFalse((self.root / "missing.db").exists())
+
+    def test_metrics_and_unavailable_activity(self):
+        def fake(*args, **_):
+            if args[1] == "ps":
+                return "agents-work\trunning\nreviewer\texited\nother\trunning"
+            if args[1] == "stats":
+                self.assertEqual(args[-1], "agents-work")
+                return "agents-work\t6.2%\t1GiB / 4GiB"
+            raise stack.OperationError("schema unavailable")
+        with patch.object(stack, "command", side_effect=fake):
+            work, reviewer = stack.snapshot()["instances"]
+        self.assertEqual(work, dict(target="work", state="running", activity=None,
+                                    stats=dict(cpu="6.2%", memory="1GiB / 4GiB")))
+        self.assertEqual(reviewer["state"], "exited")
+
+    def test_fixed_update_steps_and_failure(self):
+        for target in ("work", "reviewer"):
+            with self.subTest(target=target), patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward") as sync:
+                cmd.side_effect = lambda *args, **kw: ("id running sha256:old" if args[1] == "inspect" else "id")
+                stack.update(target, lambda _: None)
+                calls = [call.args for call in cmd.call_args_list]
+                if target == "work":
+                    sync.assert_called_once()
+                    self.assertLess(calls.index(("docker", "image", "tag", "sha256:old", "arendai-rollback/agents-work:previous")),
+                                    calls.index(("./agentctl", "work", "build", "--pull")))
+                    self.assertIn(("./agentctl", "work", "up", "-d", "--no-build", "--pull", "never",
+                                   "--wait", "--wait-timeout", "90"), calls)
+                else:
+                    sync.assert_not_called()
+                    self.assertLess(calls.index(("docker", "exec", "reviewer", "/usr/local/lib/reviewer/install-pr-review")),
+                                    calls.index(("./agentctl", "reviewer", "restart")))
+                self.assertEqual(calls[-1][-2:], (stack.PROBE, target))
+        with patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward"):
+            cmd.side_effect = ["id running sha256:old", "id", "", stack.OperationError("build failed")]
+            with self.assertRaises(stack.OperationError):
+                stack.update("work", lambda _: None)
+            self.assertFalse(any("up" in c.args for c in cmd.call_args_list))
+            cmd.side_effect = ["id running sha256:old", "other-id"]
+            with self.assertRaisesRegex(stack.OperationError, "Compose"):
+                stack.update("work", lambda _: None)
+            cmd.reset_mock()
+            with self.assertRaises(stack.OperationError):
+                stack.update("list", lambda _: None)
+            cmd.assert_not_called()
+
+    def test_deploy_fast_forwards_only_a_clean_main(self):
+        upstream = self.root / "upstream"
+        deployment = self.root / "deployment"
+
+        def git(*args):
+            return subprocess.check_output(["git", *args], stderr=subprocess.DEVNULL, text=True).strip()
+
+        def commit(repo, message):
+            git("-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                "commit", "--allow-empty", "-m", message)
+
+        git("init", "-b", "main", upstream)
+        commit(upstream, "initial")
+        git("clone", upstream, deployment)
+        commit(upstream, "approved")
+        with patch.object(stack, "ROOT", deployment):
+            stack.fast_forward()
+            self.assertEqual(git("-C", deployment, "rev-parse", "HEAD"), git("-C", upstream, "rev-parse", "HEAD"))
+            pending = deployment / "operator-change"
+            pending.touch()
+            with self.assertRaises(stack.OperationError):
+                stack.fast_forward()
+            self.assertTrue(pending.exists())
+            pending.unlink()
+            commit(deployment, "local-only")
+            with self.assertRaises(stack.OperationError):
+                stack.fast_forward()
+
+    def test_link_requires_a_vpn_publication_and_exact_destination(self):
+        bind = "10.8.0.1"
+        expected = "http://10.8.0.1:8765/?key=example"
+        for output in (["127.0.0.1:8765"], ["10.8.0.1:8765", "https://example.org/"],
+                       ["10.8.0.1:8765", expected]):
+            with patch.object(stack, "command", side_effect=output):
+                if output[-1] == expected:
+                    self.assertEqual(stack.review_url(bind), expected)
+                else:
+                    with self.assertRaises(stack.OperationError):
+                        stack.review_url(bind)
+
+    def test_queue_recovers_from_service_restart(self):
+        self.jobs.enqueue("id1", "work")
+        self.assertEqual(Jobs(self.jobs.path).take()["target"], "work")
+        after = Jobs(self.jobs.path)
+        self.assertIsNone(after.take())
+        self.assertEqual(after.recent()[0]["state"], "interrupted")
+        after.enqueue("id2", "reviewer")
+        job = after.take()
+        after.stage(job["id"], "Install")
+        after.finish(job["id"], "failed", "error")
+        self.assertEqual(after.recent()[0]["stage"], "Install — error")
+
+    def test_authenticated_http_and_job_retries(self):
+        with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
+            httpd.authority = f"127.0.0.1:{httpd.server_port}"
+            httpd.digest = hashlib.sha256(b"admin:test").digest()
+            httpd.panel = server.Panel(self.jobs)
+            httpd.assets = {}
+            t = threading.Thread(target=httpd.serve_forever)
+            t.start()
+            def send(method, path, body=None, auth=True, **extra):
+                headers = {"Content-Type": "application/json", "Origin": "http://" + httpd.authority}
+                if auth:
+                    headers["Authorization"] = "Basic " + base64.b64encode(b"admin:test").decode()
+                client = http.client.HTTPConnection(*httpd.server_address)
+                try:
+                    client.request(method, path, body, {**headers, **extra})
+                    response = client.getresponse()
+                    response.read()
+                    return response.status
+                finally:
+                    client.close()
+            try:
+                body = json.dumps({"target": "work", "id": "a" * 32})
+                self.assertEqual(send("GET", "/api/status", auth=False), 401)
+                self.assertEqual(send("GET", "/api/status", Host="example.org"), 403)
+                self.assertEqual(send("POST", "/api/updates", body, Origin="http://example.org"), 403)
+                self.assertEqual(send("POST", "/api/updates", body, **{"Content-Type": "text/plain"}), 403)
+                self.assertEqual(send("POST", "/api/updates", body.replace("work", "../other")), 400)
+                self.assertEqual(send("GET", "/api/status"), 200)
+                self.assertEqual(send("POST", "/api/updates", body), 202)
+                self.assertEqual(send("POST", "/api/updates", body), 202)
+                self.assertEqual(send("POST", "/api/updates", body.replace("a" * 32, "b" * 32)), 409)
+                self.assertEqual(len(self.jobs.recent()), 1)
+            finally:
+                httpd.shutdown()
+                t.join()
+
+
+if __name__ == "__main__":
+    unittest.main()

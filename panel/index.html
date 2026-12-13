@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#141c1a">
+  <title>Arendai · Panel agentów</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <header><div class="top wrap">
+    <span class="brand"><i aria-hidden="true"></i> arendai</span>
+    <span class="network">WireGuard VPN</span>
+  </div></header>
+  <main class="wrap">
+    <div class="heading"><h1>Panel agentów</h1><span id="timestamp">Łączenie…</span></div>
+    <p id="issue" class="notice" role="status" hidden></p>
+    <div class="metrics">
+      <div><span>Instancje T3 online</span><strong id="online">—</strong></div>
+      <div><span>Aktywne zadania</span><strong id="active">—</strong></div>
+      <div><span>Usługa pr-review</span><strong class="service-metric" id="review-state">—</strong></div>
+    </div>
+    <div class="layout"><div>
+      <section><h2>Instancje T3</h2><div id="instances" class="stack"></div></section>
+      <section><h2>Aktywność agentów</h2><div id="tasks" class="rows"></div></section>
+    </div><aside>
+      <section><h2>Przegląd kodu</h2><div class="review">
+        <h3>pr-review</h3><div id="review-tools"></div>
+      </div></section>
+      <section><h2>Ostatnie aktualizacje</h2><div id="jobs" class="rows" aria-live="polite"></div></section>
+    </aside></div>
+  </main>
+  <dialog id="confirm"><div>
+    <h2 id="dialog-title">Zlecić aktualizację?</h2>
+    <p id="detail"></p><p id="feedback" role="status"></p>
+    <div class="actions"><button id="cancel" type="button" autofocus>Anuluj</button>
+    <button id="submit" class="primary" type="button">Zleć aktualizację</button></div>
+  </div></dialog>
+</body>
+</html>

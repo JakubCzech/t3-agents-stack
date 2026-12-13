@@ -1,0 +1,61 @@
+:root {
+  color-scheme: dark;
+  --bg: #101715; --surface: #19221f; --line: #33423b; --muted: #acbdb4;
+  --text: #eff5ed; --green: #b6e89a; --amber: #f0c47e;
+  font: 16px/1.5 "Inter", system-ui, sans-serif; color: var(--text); background: var(--bg);
+}
+* { box-sizing: border-box }
+body { margin: 0 }
+.wrap { width: min(1120px, 100% - 48px); margin-inline: auto }
+header { border-bottom: 1px solid var(--line); background: #141c1a }
+.top, .heading, .card-head, .actions, .row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+.top { min-height: 64px }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 720; letter-spacing: -.055em }
+.brand i { width: 21px; height: 23px; display: inline-block; transform: skew(-14deg); border: solid var(--green); border-width: 0 7px; border-radius: 2px }
+.network, #timestamp, .meta, .metrics span { color: var(--muted); font-size: .86rem }
+.network::before { content: ''; display: inline-block; border: 1px solid var(--green); border-radius: 50%; width: 7px; height: 7px; margin-right: 8px }
+.heading { margin: 38px 0 22px; align-items: baseline }
+h1, h2, h3, p { margin: 0 }
+h1 { font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.065em; line-height: 1.1 }
+h2 { font-size: 1.25rem; letter-spacing: -.035em; margin: 0 0 14px }
+h3 { font: 600 1.1rem/1.35 "IBM Plex Mono", ui-monospace, monospace; overflow-wrap: anywhere }
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); background: #203227; border: 1px solid #3c5441; border-radius: 14px; padding: 22px 0 }
+.metrics > div { padding: 0 24px; border-left: 1px solid #435749 }
+.metrics > div:first-child { border: 0 }
+.metrics span, .metrics strong { display: block }
+.metrics strong { font-size: 2.3rem; font-variant-numeric: tabular-nums; color: var(--green); line-height: 1.35; letter-spacing: -.045em }
+.metrics .service-metric { font-size: 1.35rem; padding-top: .55rem }
+.layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(245px, 1fr); gap: 30px; margin: 30px 0 }
+section { margin-bottom: 28px }
+.stack { display: grid; gap: 10px }
+.card, .rows, .review { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden }
+.card, .review { padding: 17px 19px }
+.row { padding: 14px 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
+.row:last-child { border: 0 }
+.row-title { font-weight: 600 }
+.badge { font: 600 .77rem/1.5 system-ui; padding: 3px 9px; border-radius: 20px; background: #303a35; color: #ccd6cf; white-space: nowrap }
+.good { color: #c0e8a7; background: #2a4233 }
+.warn { color: var(--amber); background: #403626 }
+.bad { color: #ffb6ab; background: #492e2b }
+.readings { display: flex; gap: 10px 24px; flex-wrap: wrap; margin-top: 13px; font-size: .88rem; font-variant-numeric: tabular-nums }
+.readings small { color: var(--muted); margin-right: 5px }
+.controls { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
+button, a.action { color: var(--text); text-decoration: none; font-family: inherit; font-size: .9rem; font-weight: 600; background: transparent; border: 1px solid #586b60; border-radius: 7px; min-height: 44px; padding: 10px 14px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer }
+button:hover:enabled, a.action:hover { background: #2d3d34 }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px }
+button:disabled { opacity: .46; cursor: default }
+button.primary, a.primary { background: var(--green); color: #192516; border-color: var(--green) }
+button.primary:hover:enabled, a.primary:hover { background: #c9f5ae }
+.empty { padding: 16px 18px; color: var(--muted); font-size: .92rem }
+.notice, #feedback:not(:empty) { color: var(--amber); margin: 10px 0; overflow-wrap: anywhere }
+dialog { width: min(430px, 92vw); border-radius: 14px; border: 1px solid #546459; background: #202b25; color: var(--text); padding: 23px }
+dialog::backdrop { background: #030805bd }
+dialog p { color: #d3ded5 }
+.actions { margin-top: 20px; justify-content: flex-end; flex-wrap: wrap }
+@media (max-width: 720px) {
+  .wrap { width: calc(100% - 28px) } .top { min-height: 54px }
+  .heading { display: block; margin: 24px 0 18px } #timestamp { display: block; margin-top: 7px }
+  .metrics { padding: 14px 0 } .metrics > div { padding: 0 10px }
+  .metrics span { font-size: .75rem } .metrics strong { font-size: 1.8rem } .metrics .service-metric { font-size: .95rem }
+  .layout { grid-template-columns: 1fr; gap: 0; margin-top: 23px } .card, .review { padding: 15px }
+}
