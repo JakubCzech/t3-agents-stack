@@ -256,10 +256,11 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual(struct.unpack(">II", data[16:24]), (size, size))
                 self.assertEqual(send("GET", "/sw.js")[:2], (200, "text/javascript; charset=utf-8"))
                 self.assertEqual(send("GET", "/manifest.webmanifest", Host="unknown")[0], 403)
-                for url in ("/", "/api/status", "/pr-review"):
+                for url in ("/", "/?signin", "/api/status", "/pr-review"):
                     self.assertEqual(send("GET", url)[0], 401)
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}
+                self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
                 body = json.dumps({"target": "work", "id": "a" * 32})
                 self.assertEqual(send("POST", "/api/updates", body, Origin="http://" + httpd.authority,
                                       **headers)[0], 403)

@@ -8,7 +8,10 @@ self.addEventListener("fetch", event => {
       request.url !== self.location.origin + "/") return;
 
   // Only a failed launch gets a fallback. Live data and update requests always use the network.
-  event.respondWith(fetch(request).catch(() => new Response(`<!doctype html>
+  event.respondWith(fetch(request).then(response => {
+    // Let the browser handle the Basic challenge as a top-level navigation, outside this worker route.
+    return response.status === 401 ? Response.redirect(self.location.origin + "/?signin") : response;
+  }).catch(() => new Response(`<!doctype html>
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark"><title>Arendai · Brak połączenia</title>
 <style>html{background:#101715;color:#eff5ed;font:100%/1.5 system-ui}main{max-width:28rem;margin:14vh auto;padding:0 1rem}

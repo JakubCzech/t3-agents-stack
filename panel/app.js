@@ -147,6 +147,7 @@ byId("submit").addEventListener("click", async () => {
       ? "Brak odpowiedzi. Możesz ponowić to samo zlecenie." : error.message;
   } finally { sending = false; byId("submit").disabled = byId("cancel").disabled = false; }
 });
+if (location.search === "?signin") history.replaceState(null, "", "/");
 if (/iPhone/.test(navigator.userAgent) && !navigator.standalone &&
     !window.matchMedia("(display-mode: standalone)").matches) {
   byId("install-help").hidden = false;

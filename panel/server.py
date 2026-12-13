@@ -136,8 +136,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        if self.path in self.server.assets:
-            mime, data = self.server.assets[self.path]
+        asset = "/" if self.path == "/?signin" else self.path
+        if asset in self.server.assets:
+            mime, data = self.server.assets[asset]
             self.reply(200, data, mime)
         elif self.path == "/api/status":
             panel = self.server.panel
@@ -225,7 +226,10 @@ def main():
     args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (args.state_dir / "service.lock").open("a") as lock, ThreadingHTTPServer((str(addr), args.port), Handler) as server:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        configure_transport(server, args.tls)
+        try:
+            configure_transport(server, args.tls)
+        except OSError as exc:
+            parser.error(f"cannot configure panel TLS: {exc}")
         server.digest = hashlib.sha256(b"admin:" + password).digest()
         server.assets = {url: (mime, Path(__file__).with_name(name).read_bytes())
                          for url, (mime, name) in ASSETS.items()}

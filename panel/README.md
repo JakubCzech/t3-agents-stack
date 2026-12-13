@@ -53,6 +53,7 @@ Safari requires a secure origin to run the service worker, even over WireGuard.
    deployment account. For a managed private CA, follow [Apple's certificate trust guide](https://support.apple.com/en-us/102390).
 2. Run `systemctl --user edit agents-panel` and add this override, adjusting the checkout path if
    needed. Restart the service with `systemctl --user restart agents-panel` after any update finishes.
+   When updating the systemd unit, carry any changes to its start command into this override.
 
    ```ini
    [Service]
