@@ -1,4 +1,4 @@
-# Agents stacks
+# T3 Agents Stack
 
 One container per instance with T3 Code, Claude Code, Codex, Grok CLI, GitHub Copilot CLI and Antigravity CLI (`agy`), plus a dev toolchain
 (Python 3.13 via uv, pre-commit, pylint, Node + bun, shellcheck, actionlint, yq, AWS CLI without credentials). amd64 only.
@@ -19,6 +19,14 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `reviewer/` | The pr-review container: `compose.yml`, helper scripts in `bin/`, settings template |
 | `panel/` | VPN operations panel and its systemd user unit |
 | `tests/` | `tests/run.sh` runs ShellCheck and the startup, installer, credential-input and panel tests |
+
+## Repository guide
+
+| Task | Where to start |
+| --- | --- |
+| Set up | On the configured host, use `./agentctl list` to inspect the available instances. [Setup instructions](#usage). |
+| Verify | `tests/run.sh` runs the same harness as CI. |
+| Find documentation | [Documentation index](docs/README.md) · [Status](docs/STATUS.md) · [Changelog](docs/CHANGELOG.md) · [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](docs/ROADMAP.md) |
 
 ## Usage
 ```sh
