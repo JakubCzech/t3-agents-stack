@@ -2,8 +2,10 @@
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 from pathlib import Path
 import re
+import selectors
 import subprocess
 import time
 
@@ -11,15 +13,45 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVITY = Path(__file__).with_name("activity.py").read_text()
 PROBE = Path(__file__).with_name("probe.py").read_text()
+ACTIVITY_LIMIT = 64 * 1024
 
 
 class OperationError(Exception):
     pass
 
 
-def command(*args, timeout=15, discard=False):
+def limited_output(args, timeout, limit):
+    """Read container output within both a byte budget and a wall-clock deadline."""
+    deadline = time.monotonic() + timeout
+    with subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE) as process:
+        try:
+            data = bytearray()
+            with selectors.DefaultSelector() as selector:
+                selector.register(process.stdout, selectors.EVENT_READ)
+                while True:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not selector.select(remaining):
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    chunk = os.read(process.stdout.fileno(), min(8192, limit + 1 - len(data)))
+                    if not chunk:
+                        break
+                    data.extend(chunk)
+                    if len(data) > limit:
+                        raise OperationError("Odpowiedź kontenera przekroczyła limit rozmiaru.")
+            if process.wait(timeout=max(0, deadline - time.monotonic())):
+                raise subprocess.CalledProcessError(process.returncode, args)
+            return data.decode("utf-8").strip()
+        finally:
+            if process.poll() is None:
+                process.kill()
+
+
+def command(*args, timeout=15, discard=False, limit=None):
     """Keep engine/build output off the dashboard. It may contain private configuration."""
     try:
+        if limit is not None:
+            return limited_output(args, timeout, limit)
         result = subprocess.run(args, cwd=ROOT, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL if discard else subprocess.PIPE,
                                 check=True, timeout=timeout, text=True)
@@ -40,6 +72,29 @@ def inventory():
     if (ROOT / "reviewer/reviewer.env").is_file() and not (ROOT / "instances/reviewer.env").exists():
         targets["reviewer"] = "reviewer"
     return targets
+
+
+def container_activity(container):
+    raw = command("docker", "exec", container, "/usr/bin/python3", "-I", "-c", ACTIVITY,
+                  limit=ACTIVITY_LIMIT)
+    sample = json.loads(raw)
+    if not isinstance(sample, dict) or set(sample) != {"total", "tasks"}:
+        return None
+    total, tasks = sample["total"], sample["tasks"]
+    if (type(total) is not int or not 0 <= total < 2**53 or not isinstance(tasks, list)
+            or len(tasks) != min(total, 25)):
+        return None
+    lengths = {"title": 200, "provider": 100, "status": 32, "since": 64}
+    for task in tasks:
+        if not isinstance(task, dict) or task.keys() != lengths.keys():
+            return None
+        for field, max_length in lengths.items():
+            value = task[field]
+            if value is not None:
+                if not isinstance(value, str) or len(value) > max_length:
+                    return None
+                value.encode("utf-8")  # Reject unpaired surrogates before publishing to the phone.
+    return sample
 
 
 def snapshot():
@@ -66,8 +121,8 @@ def snapshot():
         activity = None
         if target != "reviewer" and state == "running":
             try:
-                activity = json.loads(command("docker", "exec", container, "python3", "-c", ACTIVITY))
-            except (OperationError, ValueError):
+                activity = container_activity(container)
+            except (OperationError, ValueError, RecursionError):
                 pass  # A starting T3 or a changed DB schema means unknown, not zero tasks.
         return dict(target=target, state=state, stats=stats.get(container), activity=activity)
 
@@ -83,7 +138,7 @@ def review_url(bind):
         host, _, port = addr.rpartition(":")
         if host == bind and port.isdecimal() and 0 < int(port) <= 65535:
             url = command("docker", "exec", "reviewer", "/home/dev/.local/bin/pr-review", "ui",
-                          "--print-url", "--public", addr)
+                          "--print-url", "--public", addr, limit=2048)
             if re.fullmatch(re.escape(f"http://{addr}/?key=") + r"[A-Za-z0-9_-]+", url):
                 return url
     raise OperationError("Ustaw DASHBOARD_BIND na adres VPN panelu i odtwórz kontener pr-review.")
@@ -117,7 +172,8 @@ def update(target, stage):
     service = "reviewer" if target == "reviewer" else "agents"
     selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", service)
     if inventory().get(target) != container or previous[0] not in selected.splitlines():
-        raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera.")
+        note = " Katalog wdrożeniowy jest już zsynchronizowany z main." if target != "reviewer" else ""
+        raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera." + note)
     if target == "reviewer":
         stage("Odtwarzanie usługi pr-review z lokalnego obrazu")
         command("./agentctl", "reviewer", "up", "-d", "--wait", "--wait-timeout", "90", timeout=150, discard=True)
@@ -138,7 +194,8 @@ def update(target, stage):
     deadline = time.monotonic() + 90
     while True:
         try:
-            command("docker", "exec", container, "python3", "-c", PROBE, target, timeout=6)
+            command("docker", "exec", container, "/usr/bin/python3", "-I", "-c", PROBE, target,
+                    timeout=6, discard=True)
             return
         except OperationError:
             if time.monotonic() >= deadline:

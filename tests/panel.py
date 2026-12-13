@@ -68,6 +68,41 @@ class PanelTests(unittest.TestCase):
                                     stats=dict(cpu="6.2%", memory="1GiB / 4GiB")))
         self.assertEqual(reviewer["state"], "exited")
 
+    def test_invalid_activity_is_isolated_to_its_container(self):
+        (self.root / "instances/second.env").touch()
+        task = dict(title="Przegląd", provider="codex", status="running", since="2026-12-13T10:00:00Z")
+        valid = dict(total=1, tasks=[task])
+
+        def fake(*args, **kwargs):
+            if args[1] == "ps":
+                return "agents-work\trunning\nagents-second\trunning\nreviewer\trunning"
+            if args[1] == "stats":
+                return "agents-second\t2%\t1GiB / 4GiB"
+            self.assertEqual(args[3:6], ("/usr/bin/python3", "-I", "-c"))
+            self.assertEqual(kwargs["limit"], stack.ACTIVITY_LIMIT)
+            return json.dumps(valid) if args[2] == "agents-work" else invalid
+
+        bad_samples = (None, dict(total=True, tasks=[]), dict(total=1, tasks=5),
+                       dict(total=1, tasks=[None]), dict(total=26, tasks=[task] * 26),
+                       dict(total=1, tasks=[{**task, "provider": ["unexpected"]}]),
+                       dict(total=1, tasks=[{**task, "title": "a" * 201}]),
+                       dict(total=1, tasks=[{**task, "title": "\ud800"}]))
+        for invalid in [json.dumps(sample) for sample in bad_samples] + ["incomplete JSON"]:
+            with self.subTest(invalid=invalid[:45]), patch.object(stack, "command", side_effect=fake):
+                second, work, reviewer = stack.snapshot()["instances"]
+                self.assertIsNone(second["activity"])
+                self.assertEqual((second["state"], second["stats"]["cpu"]), ("running", "2%"))
+                self.assertEqual(work["activity"], valid)
+                self.assertEqual(reviewer["state"], "running")
+
+    def test_bounded_subprocess_output_and_timeout(self):
+        output = "print('x' * 64, end='')"
+        self.assertEqual(stack.command(sys.executable, "-c", output, limit=64), "x" * 64)
+        with self.assertRaisesRegex(stack.OperationError, "rozmiaru"):
+            stack.command(sys.executable, "-c", output, limit=63)
+        with self.assertRaisesRegex(stack.OperationError, "czasu"):
+            stack.command(sys.executable, "-c", "import time; time.sleep(5)", limit=64, timeout=0.1)
+
     def test_fixed_update_steps_and_failure(self):
         for target in ("work", "reviewer"):
             with self.subTest(target=target), patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward") as sync:

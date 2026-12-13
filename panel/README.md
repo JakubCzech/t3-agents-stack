@@ -48,7 +48,10 @@ The host samples the configured instances every 12 seconds plus collection time.
 T3 activity comes from a read-only query on the T3 0.1.15 projections inside each running
 agent container. The view shows an active run count and up to 25 recent active tasks per instance
 with title, provider, run state and request time. It does not read conversation messages.
-Unavailable telemetry is marked unknown. The timestamp identifies the last successful host sample.
+The host limits and validates each activity response. If one instance returns unusable data,
+its task count is shown as unknown and the other instances keep their readings and controls.
+Run states come from T3: a run can still appear active after a crash until T3 records its end.
+The timestamp identifies the last successful host sample.
 
 ## Updates
 
