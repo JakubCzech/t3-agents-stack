@@ -6,7 +6,8 @@ The panel runs on the Docker host and stays available while an agent container r
 ## Set up the host
 
 Use the deployment account that normally runs `agentctl`. It needs Python 3.9 or later, Git access to
-`origin`, Docker with Compose v2 and `jq`. Anyone with the panel password can read task titles,
+`origin`, Docker with Compose v2 supporting `ps --no-trunc` and `up --wait-timeout`, and `jq`.
+Anyone with the panel password can read task titles,
 open the authenticated review dashboard and interrupt a running service by updating it.
 Keep the deployment checkout and instance configuration writable only by trusted host operators.
 Keep this checkout outside directories mounted writable into agent containers.
@@ -45,7 +46,7 @@ The host samples the configured instances every 12 seconds plus collection time.
 `docker ps` for lifecycle state and `docker stats --no-stream` for CPU and memory usage/limit.
 T3 activity comes from a read-only query on the T3 0.1.15 projections inside each running
 agent container. The view shows an active run count and up to 25 recent active tasks per instance
-with title, provider, run state and start time. It does not read conversation messages.
+with title, provider, run state and request time. It does not read conversation messages.
 Unavailable telemetry is marked unknown. The timestamp identifies the last successful host sample.
 
 ## Updates
@@ -66,7 +67,9 @@ interrupted. Check the target before submitting it again.
   and use the per-instance backup tag in place of `agents:prev`.
 - **pr-review.** The worker applies the reviewer's configured local image, runs the existing
   `install-pr-review` installer against its configured repository's default branch, restarts the
-  service and checks its key-protected HTTP endpoint. Active reviews can be interrupted.
+  service and checks its key-protected HTTP endpoint. Active reviews can be interrupted. If the
+  host times out waiting for the installer, check the reviewer before retrying: Docker can leave
+  the installer running inside the container. Its own lock prevents parallel installs.
 
 For a failed job the phone shows the last stage and error. Use `./agentctl <name> ps` and
 `./agentctl <name> logs --tail 50` on the host for container diagnostics. To load a new panel

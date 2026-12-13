@@ -93,8 +93,9 @@ def fast_forward():
     if (command("git", "branch", "--show-current") != "main"
             or command("git", "status", "--porcelain", "--untracked-files=normal")):
         raise OperationError("Wdrożenie wymaga czystego katalogu roboczego na gałęzi main.")
-    command("git", "fetch", "--no-tags", "origin", "refs/heads/main", timeout=90)
-    revision = command("git", "rev-parse", "FETCH_HEAD")
+    command("git", "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+            "+refs/heads/main:refs/agents-panel/main", timeout=90)
+    revision = command("git", "rev-parse", "--verify", "refs/agents-panel/main^{commit}")
     try:
         command("git", "merge-base", "--is-ancestor", "HEAD", revision)
     except OperationError as exc:
@@ -114,8 +115,8 @@ def update(target, stage):
         fast_forward()
     # Compose derives its project from the env file, which can disagree with its filename.
     service = "reviewer" if target == "reviewer" else "agents"
-    selected = command("./agentctl", target, "ps", "--all", "--quiet", "--no-trunc", service)
-    if inventory().get(target) != container or selected != previous[0]:
+    selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", service)
+    if inventory().get(target) != container or previous[0] not in selected.splitlines():
         raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera.")
     if target == "reviewer":
         stage("Odtwarzanie usługi pr-review z lokalnego obrazu")
@@ -131,8 +132,8 @@ def update(target, stage):
         stage("Budowanie obrazu T3")
         command("./agentctl", target, "build", "--pull", timeout=3600, discard=True)
         stage("Odtwarzanie instancji T3")
-        command("./agentctl", target, "up", "-d", "--no-build", "--pull", "never", "--wait",
-                "--wait-timeout", "90", timeout=180, discard=True)
+        command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
+                "--pull", "never", "--wait", "--wait-timeout", "90", service, timeout=180, discard=True)
     stage("Sprawdzanie odpowiedzi HTTP")
     deadline = time.monotonic() + 90
     while True:

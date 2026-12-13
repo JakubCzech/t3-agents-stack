@@ -84,11 +84,11 @@ function render(data) {
     for (const t of i.activity?.tasks || []) {
       const el = node("div", undefined, "row");
       el.append(node("p", t.title || "Zadanie bez tytułu", "row-title"),
-        node("p", [i.target, t.provider, taskStates[t.status] || t.status, clock(t.since)].filter(Boolean).join(" · "), "meta"));
+        node("p", [i.target, t.provider, taskStates[t.status] || t.status, "zlecono " + clock(t.since)].filter(Boolean).join(" · "), "meta"));
       tasks.push(el);
     }
     if (i.activity && i.activity.total > i.activity.tasks.length) {
-      tasks.push(empty(i.target + " · Pokazano 25 ostatnio rozpoczętych zadań."));
+      tasks.push(empty(i.target + " · Pokazano 25 ostatnio zleconych zadań."));
     }
   }
   if (unknown || !data.sampled) tasks.push(empty("Dane o zadaniach są częściowo lub chwilowo niedostępne."));

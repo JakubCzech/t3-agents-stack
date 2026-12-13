@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import stat
 import sys
 import threading
@@ -45,18 +46,33 @@ class Panel:
 
     def work(self):
         while not self.stop.is_set():
-            job = self.jobs.take()
+            try:
+                job = self.jobs.take()
+            except sqlite3.Error:
+                self.wait_for_database()
+                continue
             if not job:
                 self.stop.wait(1)
                 continue
             try:
                 stack.update(job["target"], lambda stage: self.jobs.stage(job["id"], stage))
             except stack.OperationError as exc:
-                self.jobs.finish(job["id"], "failed", str(exc))
+                state, message = "failed", str(exc)
             except Exception:
-                self.jobs.finish(job["id"], "failed", "Nieoczekiwany błąd aktualizacji.")
+                state, message = "failed", "Nieoczekiwany błąd aktualizacji."
             else:
-                self.jobs.finish(job["id"], "success", "Usługa odpowiada po aktualizacji.")
+                state, message = "success", "Usługa odpowiada po aktualizacji."
+            # Retry persisting the result, never the deployment itself.
+            while not self.stop.is_set():
+                try:
+                    self.jobs.finish(job["id"], state, message)
+                    break
+                except sqlite3.Error:
+                    self.wait_for_database()
+
+    def wait_for_database(self):
+        print("Update queue unavailable; retrying in 5 seconds.", file=sys.stderr, flush=True)
+        self.stop.wait(5)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -106,7 +122,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, data, mime)
         elif self.path == "/api/status":
             panel = self.server.panel
-            self.reply(200, {**panel.status, "jobs": panel.jobs.recent()})
+            try:
+                jobs = panel.jobs.recent()
+            except sqlite3.Error:
+                self.reply(503, {"error": "Historia aktualizacji jest chwilowo niedostępna."})
+                return
+            self.reply(200, {**panel.status, "jobs": jobs})
         elif self.path == "/pr-review":
             try:
                 url = stack.review_url(self.server.server_address[0])
@@ -144,6 +165,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "Niepoprawne zlecenie lub nieznana instancja."})
         except Busy as exc:
             self.reply(409, {"error": str(exc)})
+        except sqlite3.Error:
+            self.reply(503, {"error": "Kolejka jest chwilowo niedostępna. Ponów to samo zlecenie."})
         else:
             self.reply(202, {"id": job_id})
 

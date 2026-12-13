@@ -78,8 +78,9 @@ class PanelTests(unittest.TestCase):
                     sync.assert_called_once()
                     self.assertLess(calls.index(("docker", "image", "tag", "sha256:old", "arendai-rollback/agents-work:previous")),
                                     calls.index(("./agentctl", "work", "build", "--pull")))
-                    self.assertIn(("./agentctl", "work", "up", "-d", "--no-build", "--pull", "never",
-                                   "--wait", "--wait-timeout", "90"), calls)
+                    self.assertIn(("./agentctl", "work", "up", "-d", "--force-recreate", "--no-deps",
+                                   "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90",
+                                   "agents"), calls)
                 else:
                     sync.assert_not_called()
                     self.assertLess(calls.index(("docker", "exec", "reviewer", "/usr/local/lib/reviewer/install-pr-review")),
@@ -149,6 +150,26 @@ class PanelTests(unittest.TestCase):
         after.stage(job["id"], "Install")
         after.finish(job["id"], "failed", "error")
         self.assertEqual(after.recent()[0]["stage"], "Install — error")
+
+    def test_transient_database_error_does_not_repeat_deployment(self):
+        self.jobs.enqueue("id", "work")
+        panel = server.Panel(self.jobs)
+        finish = self.jobs.finish
+        job = self.jobs.take()
+
+        def finish_on_retry(*args):
+            if save.call_count == 1:
+                raise sqlite3.OperationalError("database is busy")
+            finish(*args)
+            panel.stop.set()
+
+        with patch.object(self.jobs, "take", side_effect=[sqlite3.OperationalError(), job]), \
+                patch.object(self.jobs, "finish", side_effect=finish_on_retry) as save, \
+                patch.object(panel, "wait_for_database") as retry, patch.object(stack, "update") as deploy:
+            panel.work()
+        self.assertEqual(self.jobs.recent()[0]["state"], "success")
+        self.assertEqual(retry.call_count, 2)
+        deploy.assert_called_once()
 
     def test_authenticated_http_and_job_retries(self):
         with server.ThreadingHTTPServer(("127.0.0.1", 0), server.Handler) as httpd:
