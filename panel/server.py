@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import ssl
 import stat
 import sys
 import threading
@@ -22,7 +23,14 @@ from jobs import Busy, Jobs
 import stack
 
 
-ASSETS = {"/": ("text/html; charset=utf-8", "index.html"),
+INSTALL_ASSETS = {
+    "/manifest.webmanifest": ("application/manifest+json", "manifest.webmanifest"),
+    "/apple-touch-icon.png": ("image/png", "apple-touch-icon.png"),
+    "/icon-192.png": ("image/png", "icon-192.png"),
+    "/icon-512.png": ("image/png", "icon-512.png"),
+    "/sw.js": ("text/javascript; charset=utf-8", "sw.js"),
+}
+ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.css": ("text/css; charset=utf-8", "app.css"),
           "/app.js": ("text/javascript; charset=utf-8", "app.js")}
 
@@ -111,6 +119,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.authority:
             self.reply(403)
             return False
+        # iOS may retrieve install metadata in a separate, unauthenticated session.
+        if self.command == "GET" and self.path in INSTALL_ASSETS:
+            return True
         method, _, encoded = self.headers.get("Authorization", "").partition(" ")
         try:
             credentials = base64.b64decode(encoded, validate=True)
@@ -152,7 +163,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/api/updates":
             self.reply(404)
             return
-        if (self.headers.get("Origin") != "http://" + self.server.authority
+        if (self.headers.get("Origin") != self.server.origin
                 or self.headers.get_content_type() != "application/json"):
             self.reply(403)
             return
@@ -179,11 +190,25 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(202, {"id": job_id})
 
 
+def configure_transport(server, tls):
+    address, port = server.server_address
+    if tls:
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(*tls)
+        # Perform handshakes in the request threads, under the connection timeout.
+        server.socket = context.wrap_socket(server.socket, server_side=True, do_handshake_on_connect=False)
+    scheme, default_port = ("https", 443) if tls else ("http", 80)
+    server.authority = address if port == default_port else f"{address}:{port}"
+    server.origin = f"{scheme}://{server.authority}"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bind", default="10.8.0.1", help="WireGuard IPv4 address or loopback")
     parser.add_argument("--port", type=int, default=8780)
     parser.add_argument("--password-file", type=Path, required=True)
+    parser.add_argument("--tls", nargs=2, metavar=("CERT_CHAIN", "PRIVATE_KEY"),
+                        help="serve HTTPS with the specified PEM files")
     parser.add_argument("--state-dir", type=Path, default=Path.home() / ".local/state/agents-panel")
     args = parser.parse_args()
     addr = ipaddress.IPv4Address(args.bind)
@@ -200,14 +225,14 @@ def main():
     args.state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (args.state_dir / "service.lock").open("a") as lock, ThreadingHTTPServer((str(addr), args.port), Handler) as server:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        server.authority = f"{addr}:{args.port}" if args.port != 80 else str(addr)
+        configure_transport(server, args.tls)
         server.digest = hashlib.sha256(b"admin:" + password).digest()
         server.assets = {url: (mime, Path(__file__).with_name(name).read_bytes())
                          for url, (mime, name) in ASSETS.items()}
         server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"))
         for task in (server.panel.observe, server.panel.work):
             threading.Thread(target=task, daemon=True).start()
-        print(f"Agents panel listening on http://{server.authority}", file=sys.stderr, flush=True)
+        print(f"Agents panel listening on {server.origin}", file=sys.stderr, flush=True)
         try:
             server.serve_forever()
         finally:

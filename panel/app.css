@@ -5,9 +5,12 @@
   font: 16px/1.5 "Inter", system-ui, sans-serif; color: var(--text); background: var(--bg);
 }
 * { box-sizing: border-box }
-body { margin: 0 }
+body { margin: 0; padding-bottom: env(safe-area-inset-bottom) }
 .wrap { width: min(1120px, 100% - 48px); margin-inline: auto }
-header { border-bottom: 1px solid var(--line); background: #141c1a }
+header { border-bottom: 1px solid var(--line); background: #141c1a; padding-top: env(safe-area-inset-top) }
+header, main { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right) }
+#install-help { margin-bottom: 24px; color: var(--muted); font-size: .9rem }
+#install-help summary { cursor: pointer; padding: 12px 0 }
 .top, .heading, .card-head, .actions, .row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .top { min-height: 64px }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 720; letter-spacing: -.055em }
