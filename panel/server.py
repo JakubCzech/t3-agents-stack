@@ -34,6 +34,7 @@ INSTALL_ASSETS = {
     "/icon-512.png": ("image/png", "icon-512.png"),
     "/sw.js": ("text/javascript; charset=utf-8", "sw.js"),
 }
+JOB_LAUNCH = re.compile(r"/\?(?:signin&)?job=([a-f0-9]{32})")
 ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.css": ("text/css; charset=utf-8", "app.css"),
           "/operations.js": ("text/javascript; charset=utf-8", "operations.js"),
@@ -76,13 +77,14 @@ class Panel:
         waiting = self.jobs.waiting()
         if not waiting:
             return self.jobs.take()
-        container = stack.inventory().get(waiting["target"])
         try:
+            container = stack.inventory().get(waiting["target"])
             if not container:
                 raise stack.NotIdle("Instancja jest niedostępna.")
             stack.require_idle(container)
-        except stack.NotIdle as exc:
-            self.jobs.defer(waiting["id"], str(exc))
+        except (stack.NotIdle, OSError) as exc:
+            reason = str(exc) if isinstance(exc, stack.NotIdle) else "Oczekiwanie na dostęp do konfiguracji instancji."
+            self.jobs.defer(waiting["id"], reason)
             self.stop.wait(10)
             return None
         return self.jobs.take(waiting["id"])
@@ -175,11 +177,13 @@ class Handler(BaseHTTPRequestHandler):
                 hashlib.sha256(credentials).digest(), self.server.digest):
             return True
         challenge = [("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')]
-        if self.command == "GET" and self.path in ("/", "/?signin"):
-            body = """<!doctype html><html lang="pl"><meta charset="utf-8">
+        launch = JOB_LAUNCH.fullmatch(self.path)
+        if self.command == "GET" and (self.path in ("/", "/?signin") or launch):
+            retry = "/?signin" + ("&amp;job=" + launch[1] if launch else "")
+            body = f"""<!doctype html><html lang="pl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
 <title>Arendai · Logowanie</title><main><h1>Zaloguj się do panelu</h1>
-<p><a href="/?signin">Zaloguj ponownie</a></p></main></html>"""
+<p><a href="{retry}">Zaloguj ponownie</a></p></main></html>"""
             self.reply(401, body.encode(), "text/html; charset=utf-8", challenge)
         else:
             self.reply(401, headers=challenge)
@@ -188,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        asset = "/" if self.path == "/?signin" else self.path
+        asset = "/" if self.path == "/?signin" or JOB_LAUNCH.fullmatch(self.path) else self.path
         if asset in self.server.assets:
             mime, data = self.server.assets[asset]
             self.reply(200, data, mime)

@@ -30,7 +30,9 @@ test update, allow the queue to finish and open its notification from a subscrib
 ### Rollback
 
 Finish any active job, stop the panel, and keep a separate copy of the current state. Restore the
-previous checkout, service override and pre-upgrade state backup before starting the older panel.
+deployment account's local `main` branch to the saved commit and keep that branch checked out.
+Restore the service override and pre-upgrade state backup before starting the older panel. Its
+queue assumes the old database schema and would treat an idle-only request as an immediate update.
 Jobs created after that backup are present only in the saved newer state. Rolling back an individual
 container image is a separate operation. [Image rollback](../UPDATING.md#rollback)
 

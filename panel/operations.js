@@ -27,9 +27,12 @@ function versionInfo(target, versions) {
 let metricsData;
 function renderMetrics(data) {
   metricsData = data;
-  const select = byId("metric-target"), previous = select.value;
-  select.replaceChildren(...data.instances.map(i => new Option(i.target, i.target)));
-  if (data.instances.some(i => i.target === previous)) select.value = previous;
+  const select = byId("metric-target"), targets = data.instances.map(i => i.target);
+  if (select.length !== targets.length || targets.some((name, i) => select.options[i].value !== name)) {
+    const previous = select.value;
+    select.replaceChildren(...targets.map(name => new Option(name, name)));
+    if (targets.includes(previous)) select.value = previous;
+  }
   drawMetrics();
 }
 function drawMetrics() {
@@ -107,6 +110,15 @@ function showPushOption(key) {
     navigator.serviceWorker.ready.then(async reg => {
       registration = reg;
       deviceSubscription = await reg.pushManager.getSubscription();
+      const savedKey = deviceSubscription?.options?.applicationServerKey;
+      if (savedKey) {
+        const encoded = btoa(String.fromCharCode(...new Uint8Array(savedKey)))
+          .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+        if (encoded !== key) {
+          pushControls("Host zmienił klucz. Wyłącz powiadomienia, a potem włącz je ponownie.");
+          return;
+        }
+      }
       // Restore an existing device opt-in if the host recovered an older state backup.
       if (deviceSubscription) await post("/api/subscribe", deviceSubscription.toJSON());
       pushControls();

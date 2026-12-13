@@ -12,7 +12,7 @@ const script = readFileSync(path.join(__dirname, "../panel/sw.js"), "utf8");
 function worker(fetch, abortSignal = AbortSignal) {
   const handlers = {};
   const self = {location: {origin}, addEventListener(name, fn) { handlers[name] = fn; }};
-  vm.runInNewContext(script, {self, fetch, Response, AbortSignal: abortSignal});
+  vm.runInNewContext(script, {self, fetch, URL, Response, AbortSignal: abortSignal});
   return (url = "/", method = "GET", mode = "navigate") => {
     let response;
     handlers.fetch({request: {url: new URL(url, origin).href, method, mode},
@@ -46,11 +46,21 @@ test("a stalled or disconnected launch shows the retry page", async () => {
 
 test("sign-in, the API, review links and non-navigation requests bypass the worker", () => {
   const dispatch = worker(() => assert.fail("unexpected fetch"));
-  for (const url of ["/?signin", "/api/status", "/pr-review", "https://example.test/"]) {
+  for (const url of ["/?signin", "/?signin&job=" + "a".repeat(32), "/?job=invalid",
+    "/api/status", "/pr-review", "https://example.test/"]) {
     assert.equal(dispatch(url), undefined);
   }
   assert.equal(dispatch("/api/updates", "POST"), undefined);
   assert.equal(dispatch("/", "GET", "same-origin"), undefined);
+});
+
+test("notification launches preserve the job through login and offline retries", async () => {
+  const id = "3".repeat(32), path = "/?job=" + id;
+  const challenge = await worker(async () => new Response(null, {status: 401}))(path);
+  assert.equal(challenge.headers.get("location"), origin + "/?signin&job=" + id);
+  const offline = await worker(async () => { throw Error("offline"); })(path);
+  assert.equal(offline.status, 503);
+  assert.ok((await offline.text()).includes('href="' + path + '"'));
 });
 
 test("a disconnect after the HTML headers still gives the user a retry link", async () => {
@@ -74,7 +84,7 @@ test("push reports the result and opens only the matching local job", async () =
   handlers.push({data: {json: () => ({id, state: "failed"})}, waitUntil(p) { pending = p; }});
   await pending;
   assert.equal(notification.body, "Aktualizacja nie powiodła się");
-  for (const [value, expected] of [[id, origin + "/#job-" + id], ["https://example.test", origin + "/"]]) {
+  for (const [value, expected] of [[id, origin + "/?job=" + id], ["https://example.test", origin + "/"]]) {
     handlers.notificationclick({notification: {close() {}, data: {id: value}}, waitUntil(p) { pending = p; }});
     await pending;
     assert.equal(opened, expected);
@@ -83,5 +93,5 @@ test("push reports the result and opens only the matching local job", async () =
   opened = undefined;
   handlers.notificationclick({notification: {close() {}, data: {id}}, waitUntil(p) { pending = p; }});
   await pending;
-  assert.equal(opened, origin + "/#job-" + id);
+  assert.equal(opened, origin + "/?job=" + id);
 });

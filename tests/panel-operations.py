@@ -63,6 +63,9 @@ class Operations(unittest.TestCase):
         jobs = Jobs(self.path)
         jobs.enqueue("idle", "work", "idle")
         panel = server.Panel(jobs)
+        with patch.object(stack, "inventory", side_effect=OSError()), patch.object(panel.stop, "wait"):
+            self.assertIsNone(panel.next_job())
+            self.assertEqual(jobs.get("idle")["state"], "queued")
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
                 patch.object(stack, "container_activity", side_effect=[None, {"total": 1}, {"total": 0}]), \
                 patch.object(panel.stop, "wait"):

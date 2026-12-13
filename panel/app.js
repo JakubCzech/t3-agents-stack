@@ -166,7 +166,9 @@ byId("submit").addEventListener("click", async () => {
       ? "Brak odpowiedzi. Możesz ponowić to samo zlecenie." : error.message;
   } finally { sending = false; byId("submit").disabled = byId("cancel").disabled = false; }
 });
-if (location.search === "?signin") history.replaceState(null, "", "/" + location.hash);
+const launchJob = /^\?(?:signin&)?job=([a-f0-9]{32})$/.exec(location.search);
+if (launchJob) history.replaceState(null, "", "/#job-" + launchJob[1]);
+else if (location.search === "?signin") history.replaceState(null, "", "/" + location.hash);
 if (/iPhone/.test(navigator.userAgent) && !navigator.standalone &&
     !window.matchMedia("(display-mode: standalone)").matches) {
   byId("install-help").hidden = false;

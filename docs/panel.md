@@ -114,9 +114,12 @@ In the update confirmation, select **Aktualizuj po zakończeniu zadań**. The ho
 after the phone disconnects. It checks active runs before starting and reads the selected container
 again immediately before recreation. Active runs, a missing instance or unavailable activity data
 keep the request in the queue. If work starts during the build, the panel returns the same request
-to the queue and repeats the normal build checks on the next attempt.
+to the queue. At that point the checkout and shared image tag already contain the new build.
+Other running containers keep their images until recreated. Once the instance is idle again,
+the worker fetches main and runs the build with `--pull` again.
 
-Select **Anuluj oczekiwanie** while the request is queued. A running build or recreation cannot
+Select **Anuluj oczekiwanie** while the request is queued. Cancelling after a build leaves its
+checkout and shared image tag in place and releases the update slot. A running build or recreation cannot
 be cancelled from the panel. One waiting request reserves the stack's single update slot. There
 is a small interval between the final check and Compose recreation in which T3 can accept new work.
 For an absolute maintenance window, pause submission of new tasks at the source. pr-review keeps
@@ -125,7 +128,8 @@ its immediate update action.
 ## Build versions and metrics
 
 The panel fetches approved `main` to a separate Git reference every five minutes and after a job
-finishes. This check leaves the deployment checkout in place. Each T3 card shows the installed
+finishes. This check leaves the deployment checkout in place. The panel fetches to its own refs,
+so a regular `git fetch origin` refreshes the host's local `origin/main` for manual comparisons. Each T3 card shows the installed
 version and revision, the default version and revision available on main, and up to five recent
 commit subjects when the deployed revision is an ancestor. Instance build arguments can override
 the default version. A failed fetch makes the available version unknown.

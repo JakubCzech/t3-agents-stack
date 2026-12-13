@@ -43,6 +43,13 @@ fails with a keyring error, use an API key instead: `{"modelProvider": "gemini"}
 `~/.gemini/antigravity-cli/settings.json` plus `GEMINI_API_KEY` in the environment. Not tested in this image yet.
 Headless use: `agy -p "<prompt>" --model <model>` (`agy models` lists them). It is not a T3 provider.
 
+## Image and development tools
+
+The shared image defaults to `agents:latest`. It includes T3 Code, the agent CLIs, Python 3.13
+via uv, pre-commit, pylint, Node, Bun, ShellCheck, actionlint, yq and the AWS CLI.
+The [Dockerfile](../Dockerfile) lists the version pins. See the [update guide](../UPDATING.md)
+for rebuild and rollback commands.
+
 ## Agent rules
 `rules/AGENTS.md` is the single rule file for Claude Code, Codex, Grok, Copilot CLI and Antigravity CLI in every instance.
 The `rules/` directory is mounted read-only as `/etc/agents-rules` (Copilot CLI reads it there); at start the

@@ -269,6 +269,11 @@ class PanelTests(unittest.TestCase):
                            "Content-Type": "application/json"}
                 self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
                 job_id = "d" * 32
+                for url in ("/?job=" + job_id, "/?signin&job=" + job_id):
+                    status, mime, body = send("GET", url)
+                    self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
+                    self.assertIn(f'href="/?signin&amp;job={job_id}"'.encode(), body)
+                    self.assertEqual(send("GET", url, **headers), send("GET", "/", **headers))
                 deferred = json.dumps({"target": "work", "id": job_id, "mode": "idle"})
                 self.assertEqual(send("POST", "/api/updates", deferred, Origin=httpd.origin, **headers)[0], 202)
                 self.assertEqual(send("POST", "/api/cancel", json.dumps({"id": job_id}),
