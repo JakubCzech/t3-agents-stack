@@ -1,22 +1,30 @@
 # T3 Agents Stack documentation
 
-Runs isolated agent instances, a reviewer and an operations panel on a Docker Compose host.
+| Task | Guide |
+| --- | --- |
+| Create an instance, pair a device, configure provider logins or shared rules | [T3 instances](instances.md) |
+| Configure the isolated reviewer, SSH clients and repository access | [pr-review](reviewer.md) |
+| Install the host service and iPhone app | [Operations panel](panel.md) |
+| Schedule an update, read metrics and diagnose failures | [Panel operations](panel.md#waiting-for-t3-tasks) |
+| Configure notifications for an installed PWA | [Web Push](panel.md#update-notifications) |
+| Change pinned tool versions, rebuild or roll back an image | [Image maintenance](../UPDATING.md) |
+| See what changed | [Changelog](CHANGELOG.md) |
+| Upgrade an existing deployment and verify it | [Release notes](release-notes.md) |
 
 ## Project records
 
-| Document | What to use it for |
-| --- | --- |
-| [Status](STATUS.md) | Check the implemented scope and its verification sources. |
-| [Changelog](CHANGELOG.md) | Trace changes to their source revisions. |
-| [Release notes](RELEASE_NOTES.md) | Review the impact on users and operators. |
-| [Roadmap](ROADMAP.md) | Propose a feature and define its acceptance criteria. |
-
-[Code audit and verification](CODE_REVIEW.md)
-
-## Technical references
-
-- [Manual host and component updates](../UPDATING.md)
+- [Status and verification](STATUS.md)
+- [Code review and regression tests](CODE_REVIEW.md)
+- [Feature roadmap and proposal template](ROADMAP.md)
 - [Recovery after a panel update](../UPDATING.md#after-an-operations-panel-update)
-- [Operations panel](../panel/README.md)
-- [Instance management](../agentctl)
-- [CI test harness](../tests/run.sh)
+
+## Repository layout
+
+| Path | Role |
+| --- | --- |
+| [Dockerfile](../Dockerfile) and [compose.yml](../compose.yml) | Shared agent image, build arguments, mounts and resource limits |
+| [agentctl](../agentctl) and [instances](../instances/) | Compose entry point and per-instance settings template |
+| [rules](../rules/) and [startup script](../bin/start-agents) | Shared agent instructions and links created at container startup |
+| [reviewer](../reviewer/) | Reviewer service definition, default settings and installer |
+| [panel](../panel/) | Host service, SQLite queue and mobile PWA |
+| [tests/run.sh](../tests/run.sh) | Local and CI regression suites |

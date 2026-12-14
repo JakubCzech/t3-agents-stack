@@ -1,16 +1,21 @@
 "use strict";
 
+self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
 self.addEventListener("fetch", event => {
   const request = event.request;
-  if (request.method !== "GET" || request.mode !== "navigate" ||
-      request.url !== self.location.origin + "/") return;
+  if (request.method !== "GET" || request.mode !== "navigate") return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin || url.pathname !== "/") return;
+  const job = /^\?job=([a-f0-9]{32})$/.exec(url.search);
+  if (url.search && !job) return;
+  const retry = job ? "/?job=" + job[1] : "/";
 
   // Only a failed launch gets a fallback. Live data and update requests always use the network.
   event.respondWith(fetch(request, {signal: AbortSignal.timeout(8000)}).then(async response => {
     // Let the browser handle the Basic challenge as a top-level navigation, outside this worker route.
-    if (response.status === 401) return Response.redirect(self.location.origin + "/?signin");
+    if (response.status === 401) return Response.redirect(self.location.origin + "/?signin" + (job ? "&job=" + job[1] : ""));
     // Verify the panel HTML arrived before committing the navigation to a partial document.
     if (response.ok) await response.clone().arrayBuffer();
     return response;
@@ -21,9 +26,38 @@ self.addEventListener("fetch", event => {
 h1{line-height:1.15}a{display:inline-block;padding:.75rem 1rem;background:#b6e89a;color:#192516;border-radius:.5rem}</style>
 <main><h1>Brak połączenia z panelem</h1>
 <p>Sprawdź połączenie z VPN Arendai, aby zobaczyć zadania i stan instancji.</p>
-<p><a href="/">Spróbuj ponownie</a></p></main></html>`, {
+<p><a href="${retry}">Spróbuj ponownie</a></p></main></html>`, {
     status: 503,
     headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"}
   })));
+});
+
+self.addEventListener("push", event => {
+  let payload = {};
+  try { payload = event.data?.json() || {}; } catch { /* Show a generic notification. */ }
+  const id = /^[a-f0-9]{32}$/.test(payload.id) ? payload.id : "";
+  const result = {success: "Aktualizacja zakończona", failed: "Aktualizacja nie powiodła się",
+    interrupted: "Aktualizacja przerwana"};
+  event.waitUntil(self.registration.showNotification("Arendai", {
+    body: result[payload.state] || "Nowy wynik aktualizacji", icon: "/icon-192.png",
+    tag: "update-" + id, data: {id}
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const id = event.notification.data?.id;
+  const url = self.location.origin + "/" + (/^[a-f0-9]{32}$/.test(id) ? "?job=" + id : "");
+  event.waitUntil((async () => {
+    const clients = await self.clients.matchAll({type: "window"});
+    const client = clients.find(c => new URL(c.url).origin === self.location.origin);
+    if (client) {
+      try {
+        const opened = await client.navigate(url);
+        if (opened) return await opened.focus();
+      } catch { /* The window may have closed while the notification was opening. */ }
+    }
+    return self.clients.openWindow(url);
+  })());
 });

@@ -18,9 +18,13 @@ import ssl
 import stat
 import sys
 import threading
+import time
 
 from jobs import Busy, Jobs
 import stack
+import push
+import telemetry
+import versions
 
 
 INSTALL_ASSETS = {
@@ -30,20 +34,28 @@ INSTALL_ASSETS = {
     "/icon-512.png": ("image/png", "icon-512.png"),
     "/sw.js": ("text/javascript; charset=utf-8", "sw.js"),
 }
+JOB_LAUNCH = re.compile(r"/\?(?:signin&)?job=([a-f0-9]{32})")
 ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.css": ("text/css; charset=utf-8", "app.css"),
+          "/operations.js": ("text/javascript; charset=utf-8", "operations.js"),
           "/app.js": ("text/javascript; charset=utf-8", "app.js")}
 
 
 class Panel:
-    def __init__(self, jobs):
+    def __init__(self, jobs, notifier=None):
         self.jobs = jobs
+        self.notifier = notifier
+        self.versions = {}
+        self.refresh_versions = threading.Event()
         self.status = {"instances": [], "sampled": None, "issue": "Pobieranie danych z hosta…"}
         self.stop = threading.Event()
 
     def sample(self):
         try:
             self.status = stack.snapshot()
+            telemetry.record(self.jobs, self.status)
+        except sqlite3.Error:
+            pass  # The live readings remain useful if the history store is busy.
         except (stack.OperationError, OSError, ValueError):
             self.status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
 
@@ -52,10 +64,34 @@ class Panel:
             self.sample()
             self.stop.wait(12)
 
+    def observe_versions(self):
+        while not self.stop.is_set():
+            self.refresh_versions.clear()
+            try:
+                self.versions = versions.versions()
+            except (stack.OperationError, OSError, ValueError):
+                self.versions = {}
+            self.refresh_versions.wait(300)
+
+    def next_job(self):
+        waiting = self.jobs.waiting()
+        if not waiting:
+            return self.jobs.take()
+        try:
+            container = stack.configured_container(waiting["target"], idle=True)
+            if not container:
+                raise stack.NotIdle("Instancja jest niedostępna.")
+            stack.require_idle(container)
+        except stack.NotIdle as exc:
+            self.jobs.defer(waiting["id"], str(exc))
+            self.stop.wait(10)
+            return None
+        return self.jobs.take(waiting["id"])
+
     def work(self):
         while not self.stop.is_set():
             try:
-                job = self.jobs.take()
+                job = self.next_job()
             except sqlite3.Error:
                 self.wait_for_database()
                 continue
@@ -69,7 +105,12 @@ class Panel:
                     print("Could not save update progress.", file=sys.stderr, flush=True)
 
             try:
-                stack.update(job["target"], record_stage)
+                if job["mode"] == "idle":
+                    stack.update(job["target"], record_stage, idle=True)
+                else:
+                    stack.update(job["target"], record_stage)
+            except stack.NotIdle as exc:
+                state, message = "queued", str(exc)
             except stack.OperationError as exc:
                 state, message = "failed", str(exc)
             except Exception:
@@ -79,7 +120,12 @@ class Panel:
             # Retry persisting the result, never the deployment itself.
             while True:
                 try:
-                    self.jobs.finish(job["id"], state, message)
+                    if state == "queued":
+                        self.jobs.defer(job["id"], message)
+                        self.stop.wait(10)
+                    else:
+                        self.jobs.finish(job["id"], state, message)
+                        self.refresh_versions.set()
                     break
                 except sqlite3.Error:
                     if self.stop.is_set():
@@ -131,11 +177,13 @@ class Handler(BaseHTTPRequestHandler):
                 hashlib.sha256(credentials).digest(), self.server.digest):
             return True
         challenge = [("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')]
-        if self.command == "GET" and self.path in ("/", "/?signin"):
-            body = """<!doctype html><html lang="pl"><meta charset="utf-8">
+        launch = JOB_LAUNCH.fullmatch(self.path)
+        if self.command == "GET" and (self.path in ("/", "/?signin") or launch):
+            retry = "/?signin" + ("&amp;job=" + launch[1] if launch else "")
+            body = f"""<!doctype html><html lang="pl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
 <title>Arendai · Logowanie</title><main><h1>Zaloguj się do panelu</h1>
-<p><a href="/?signin">Zaloguj ponownie</a></p></main></html>"""
+<p><a href="{retry}">Zaloguj ponownie</a></p></main></html>"""
             self.reply(401, body.encode(), "text/html; charset=utf-8", challenge)
         else:
             self.reply(401, headers=challenge)
@@ -144,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.authorized():
             return
-        asset = "/" if self.path == "/?signin" else self.path
+        asset = "/" if self.path == "/?signin" or JOB_LAUNCH.fullmatch(self.path) else self.path
         if asset in self.server.assets:
             mime, data = self.server.assets[asset]
             self.reply(200, data, mime)
@@ -152,10 +200,19 @@ class Handler(BaseHTTPRequestHandler):
             panel = self.server.panel
             try:
                 jobs = panel.jobs.recent()
+                history = telemetry.history(panel.jobs, int(time.time()))
             except sqlite3.Error:
                 self.reply(503, {"error": "Historia aktualizacji jest chwilowo niedostępna."})
                 return
-            self.reply(200, {**panel.status, "jobs": jobs})
+            self.reply(200, {**panel.status, "jobs": jobs, "history": history, "versions": panel.versions,
+                             "pushKey": panel.notifier.public if panel.notifier else None})
+        elif re.fullmatch(r"/api/jobs/[a-f0-9]{32}", self.path):
+            try:
+                job = self.server.panel.jobs.get(self.path.rsplit("/", 1)[1])
+            except sqlite3.Error:
+                self.reply(503)
+                return
+            self.reply(200 if job else 404, job or {})
         elif self.path == "/pr-review":
             try:
                 url = stack.review_url(self.server.server_address[0])
@@ -169,7 +226,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.authorized():
             return
-        if self.path != "/api/updates":
+        if self.path not in ("/api/updates", "/api/cancel", "/api/subscribe", "/api/unsubscribe"):
             self.reply(404)
             return
         if (self.headers.get("Origin") != self.server.origin
@@ -178,17 +235,41 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 512:
+            if not 0 < length <= (4096 if self.path in ("/api/subscribe", "/api/unsubscribe") else 512):
                 raise ValueError
             body = json.loads(self.rfile.read(length))
-            if not isinstance(body, dict) or set(body) != {"target", "id"}:
+            if not isinstance(body, dict):
                 raise ValueError
-            target, job_id = body["target"], body["id"]
+            panel = self.server.panel
+            if self.path in ("/api/subscribe", "/api/unsubscribe"):
+                if not panel.notifier:
+                    self.reply(503, {"error": "Powiadomienia nie są skonfigurowane."})
+                    return
+                with panel.jobs.db() as db:
+                    if self.path == "/api/subscribe":
+                        sub = push.subscription(body)
+                        db.execute("""INSERT INTO subscriptions VALUES (?,?) ON CONFLICT(endpoint)
+                                      DO UPDATE SET subscription=excluded.subscription""",
+                                   (sub["endpoint"], json.dumps(sub)))
+                    else:
+                        db.execute("DELETE FROM subscriptions WHERE endpoint=?", (push.endpoint(body.get("endpoint")),))
+                self.reply(200, {})
+                return
+            job_id = body.get("id")
             if not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id):
                 raise ValueError
-            if not isinstance(target, str) or target not in stack.inventory():
-                raise ValueError
-            self.server.panel.jobs.enqueue(job_id, target)
+            if self.path == "/api/cancel":
+                if set(body) != {"id"}:
+                    raise ValueError
+                panel.jobs.cancel(job_id)
+            else:
+                if set(body) not in ({"target", "id"}, {"target", "id", "mode"}):
+                    raise ValueError
+                target, mode = body["target"], body.get("mode", "now")
+                if (not isinstance(target, str) or target not in stack.inventory()
+                        or mode not in ("now", "idle") or (target == "reviewer" and mode == "idle")):
+                    raise ValueError
+                panel.jobs.enqueue(job_id, target, mode)
         except (ValueError, UnicodeError):
             self.reply(400, {"error": "Niepoprawne zlecenie lub nieznana instancja."})
         except Busy as exc:
@@ -218,6 +299,8 @@ def main():
     parser.add_argument("--password-file", type=Path, required=True)
     parser.add_argument("--tls", nargs=2, metavar=("CERT_CHAIN", "PRIVATE_KEY"),
                         help="serve HTTPS with the specified PEM files")
+    parser.add_argument("--web-push", nargs=2, metavar=("VAPID_KEY", "MAILTO"),
+                        help="enable encrypted update notifications (requires HTTPS and pywebpush)")
     parser.add_argument("--state-dir", type=Path, default=Path.home() / ".local/state/agents-panel")
     args = parser.parse_args()
     addr = ipaddress.IPv4Address(args.bind)
@@ -241,8 +324,18 @@ def main():
         server.digest = hashlib.sha256(b"admin:" + password).digest()
         server.assets = {url: (mime, Path(__file__).with_name(name).read_bytes())
                          for url, (mime, name) in ASSETS.items()}
-        server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"))
-        for task in (server.panel.observe, server.panel.work):
+        notifier = None
+        if args.web_push:
+            if not args.tls:
+                parser.error("--web-push requires --tls")
+            try:
+                notifier = push.Push(*args.web_push)
+            except Exception:
+                parser.error("cannot configure Web Push: check dependencies, VAPID key and contact")
+        server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"), notifier)
+        if notifier:
+            threading.Thread(target=notifier.run, args=(server.panel.jobs, server.panel.stop), daemon=True).start()
+        for task in (server.panel.observe, server.panel.observe_versions, server.panel.work):
             threading.Thread(target=task, daemon=True).start()
         print(f"Agents panel listening on {server.origin}", file=sys.stderr, flush=True)
         try:

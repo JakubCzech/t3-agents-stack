@@ -5,7 +5,7 @@ const states = {
   running: "Działa", restarting: "Restart", exited: "Zatrzymana", paused: "Wstrzymana",
   created: "Utworzona", dead: "Awaria", absent: "Nieutworzona", removing: "Usuwana",
 };
-const phases = {queued: "W kolejce", running: "W toku", success: "Gotowe", failed: "Błąd", interrupted: "Przerwano"};
+const phases = {queued: "W kolejce", running: "W toku", success: "Gotowe", failed: "Błąd", interrupted: "Przerwano", cancelled: "Anulowano"};
 const taskStates = {queued: "W kolejce", preparing: "Przygotowanie", starting: "Uruchamianie", running: "W toku", waiting: "Oczekuje"};
 let request = null;
 let sending = false;
@@ -32,6 +32,8 @@ function openUpdate(target) {
   byId("detail").textContent = target === "reviewer"
     ? "Przywrócenie kontenera z konfiguracji hosta i instalacja najnowszego pr-review mogą przerwać trwające recenzje."
     : "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
+  byId("idle-option").hidden = target === "reviewer";
+  byId("idle-mode").checked = byId("idle-mode").disabled = false;
   byId("feedback").textContent = "";
   byId("confirm").showModal();
 }
@@ -48,7 +50,7 @@ function reading(label, value) {
   el.append(node("small", label), document.createTextNode(value ?? "—"));
   return el;
 }
-function card(instance, busy) {
+function card(instance, busy, versions) {
   const item = node("article", undefined, "card");
   const header = node("div", undefined, "card-head");
   header.append(node("h3", instance.target), badge(states[instance.state] || instance.state,
@@ -58,14 +60,15 @@ function card(instance, busy) {
     reading("Zadania", instance.activity?.total));
   const controls = node("div", undefined, "controls");
   controls.append(updateButton(instance, busy));
-  item.append(header, readings, controls);
+  item.append(header, readings, versionInfo(instance.target, versions), controls);
   return item;
 }
 
 function render(data) {
   byId("timestamp").textContent = data.sampled ? "Pomiar o " + clock(data.sampled * 1000) : "Brak pomiaru";
   issue(data.issue);
-  const key = JSON.stringify([data.instances, data.jobs, data.issue]);
+  showPushOption(data.pushKey);
+  const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions]);
   if (key === signature) return;
   signature = key;
   const agents = data.instances.filter(i => i.target !== "reviewer");
@@ -77,7 +80,7 @@ function render(data) {
   byId("online").textContent = data.sampled ? online.length + " / " + agents.length : "—";
   byId("active").textContent = !data.sampled || (unknown && !total) ? "—" : total + (unknown ? "+" : "");
   byId("review-state").textContent = review ? (states[review.state] || review.state) : "—";
-  byId("instances").replaceChildren(...(agents.length ? agents.map(i => card(i, busy))
+  byId("instances").replaceChildren(...(agents.length ? agents.map(i => card(i, busy, data.versions))
     : [empty(data.sampled ? "Brak skonfigurowanych instancji T3." : "Oczekiwanie na dane z hosta.")]));
   const tasks = [];
   for (const i of online) {
@@ -102,15 +105,29 @@ function render(data) {
   if (review) controls.append(updateButton(review, busy));
   else controls.append(node("span", data.sampled ? "Usługa nie jest skonfigurowana." : "Oczekiwanie na dane.", "meta"));
   byId("review-tools").replaceChildren(controls);
-  byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(job => {
-    const row = node("div", undefined, "row");
-    const head = node("div", undefined, "row-head");
-    const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
-    head.append(node("strong", job.target === "reviewer" ? "pr-review" : job.target), badge(phases[job.state], kind));
-    row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
-      (job.stage ? " · " + job.stage : ""), "meta"));
-    return row;
-  }) : [empty("Brak zleconych aktualizacji.")]));
+  renderMetrics(data);
+  byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(jobRow) : [empty("Brak zleconych aktualizacji.")]));
+  showLinkedJob(data.jobs);
+}
+
+function jobRow(job) {
+  const row = node("div", undefined, "row");
+  row.id = "job-" + job.id;
+  const head = node("div", undefined, "row-head");
+  const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
+  head.append(node("strong", job.target === "reviewer" ? "pr-review" : job.target), badge(job.mode === "idle" && job.state === "queued" ? "Czeka na bezczynność" : phases[job.state], kind));
+  row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
+    (job.stage ? " · " + job.stage : ""), "meta"));
+  if (job.mode === "idle" && job.state === "queued") {
+    const cancel = node("button", "Anuluj oczekiwanie");
+    cancel.onclick = async () => {
+      cancel.disabled = true;
+      try { await post("/api/cancel", {id: job.id}); await refresh(); }
+      catch (error) { issue(error.message); cancel.disabled = false; }
+    };
+    row.append(cancel);
+  }
+  return row;
 }
 
 // Include the response body in the deadline. A lost VPN connection can leave its headers readable.
@@ -143,6 +160,8 @@ byId("cancel").addEventListener("click", () => byId("confirm").close());
 byId("confirm").addEventListener("cancel", e => { if (sending) e.preventDefault(); });
 byId("submit").addEventListener("click", async () => {
   if (sending || !request) return;
+  if (!("mode" in request)) request.mode = byId("idle-mode").checked ? "idle" : "now";
+  byId("idle-mode").disabled = true;
   sending = true;
   byId("submit").disabled = byId("cancel").disabled = true;
   try {
@@ -155,7 +174,6 @@ byId("submit").addEventListener("click", async () => {
       ? "Brak odpowiedzi. Możesz ponowić to samo zlecenie." : error.message;
   } finally { sending = false; byId("submit").disabled = byId("cancel").disabled = false; }
 });
-if (location.search === "?signin") history.replaceState(null, "", "/");
 if (/iPhone/.test(navigator.userAgent) && !navigator.standalone &&
     !window.matchMedia("(display-mode: standalone)").matches) {
   byId("install-help").hidden = false;

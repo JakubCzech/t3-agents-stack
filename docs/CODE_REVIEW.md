@@ -25,3 +25,5 @@ Codex checked the remaining findings against the HTTPS test and service unit, th
 ## Local verification
 
 The CI harness passed in an isolated temporary directory on Linux. It exercised the startup and installer shell fixtures, synthetic credential input, six CLI creation and listing tests, twelve host-panel tests and six Node panel and service-worker tests. The host-panel tests use real SQLite, loopback HTTP and TLS with simulated container responses. Actionlint and ShellCheck passed. No live container, release build, deployed host update or physical iPhone launch was exercised.
+
+After integration with [the panel operations update](https://github.com/JakubCzech/t3-agents-stack/pull/26), the combined harness passed again. It ran the startup, installer and credential-input fixtures, six CLI tests, twelve host-panel tests, eight panel-operations tests and nine Node tests. The Node suite covers request deadlines, retry IDs, service-worker navigation and push notifications.
