@@ -35,7 +35,7 @@ TCP 8780 only on the VPN interface in the host firewall (e.g. `ufw allow in on w
 The phone must use the exact IP and port selected in the unit. HTTP Basic authentication here relies
 on the WireGuard tunnel for transport encryption. For local testing, use `--bind 127.0.0.1`.
 
-To enable **Otwórz pr-review**, set `DASHBOARD_BIND=10.8.0.1` in the host's
+To enable the **Open pr-review** button (`Otwórz pr-review`), set `DASHBOARD_BIND=10.8.0.1` in the host's
 `reviewer/reviewer.env`, apply it with `./agentctl reviewer up -d`, and restrict the published reviewer
 port to VPN peers as described in the [reviewer setup](../README.md#reviewer-pr-review).
 The panel resolves the published port and asks the running reviewer for its usual signed-in URL
@@ -84,7 +84,7 @@ The timestamp identifies the last successful host sample.
 
 ## Updates
 
-Select **Aktualizuj**, check the target in the confirmation and press **Zleć aktualizację**.
+Select **Update** (`Aktualizuj`), check the target in the confirmation dialog, and select **Queue update** (`Zleć aktualizację`).
 The host keeps the queue and the last results in `~/.local/state/agents-panel/jobs.sqlite`.
 The phone can disconnect after a job is accepted. If the panel receives no response within 12 seconds, retry the same request in the open confirmation dialog. It retains its job id. One update at a time is allowed across the stack.
 The panel resumes queued work after a service restart and marks a previously running job as
