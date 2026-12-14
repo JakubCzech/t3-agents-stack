@@ -11,7 +11,7 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 | `compose.yml` | Parametrized stack, never run directly |
 | `instances/<name>.env` | Per-instance settings (name, port, projects dir, limits) |
 | `instances/example.env.template` | Template for new instances |
-| `agentctl` | Wrapper around `docker compose` per instance (needs `jq` on the host) |
+| `agentctl` | Wrapper around `docker compose` per instance (uses `jq` and util-linux `flock` on the host) |
 | `package-index/` | Default (empty) package index settings; `PACKAGE_INDEX_DIR` points an instance at a private index |
 | `extra-ca/` | Default (empty) extra CA certificates; `EXTRA_CA_DIR` adds private CAs (e.g. an MCP server's) |
 | `rules/AGENTS.md` | Rules for all agents: `rules/` mounted read-only as `/etc/agents-rules` (Copilot CLI), linked as `~/.claude/CLAUDE.md` (Claude Code, Grok), `~/.codex/AGENTS.md` (Codex) and `~/.gemini/GEMINI.md` (Antigravity) |
@@ -50,6 +50,8 @@ sudo ufw allow in on wg0 to any port 3774 proto tcp comment "T3 priv via VPN"
 ./agentctl priv exec git config --global user.name "Your Name"     # commit identity for this instance;
 ./agentctl priv exec git config --global user.email "you@example.com"  # agents are told not to set it
 ```
+Use an unused decimal port in the range 1–65535 and an instance name other than `list`, `new`, or `reviewer`. Concurrent `agentctl new` commands reserve names and configured numeric ports under the same lock. The command publishes the instance settings after its project directory is ready.
+
 Open `http://10.8.0.1:<port>` over the VPN and pair with `./agentctl <name> pair`.
 
 Grok in T3 is the **Grok Build** provider (driver `cursor`, built into T3; it does not use the `grok` CLI).
