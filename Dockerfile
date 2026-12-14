@@ -114,3 +114,7 @@ ENV HOME=/home/dev \
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["sleep", "infinity"]
+
+# Record the build inputs on the immutable image used by this container.
+ARG STACK_REVISION
+LABEL org.opencontainers.image.revision="${STACK_REVISION}" io.arendai.t3.version="${T3_VERSION}"

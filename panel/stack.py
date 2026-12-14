@@ -148,7 +148,7 @@ def fast_forward():
     if (command("git", "branch", "--show-current") != "main"
             or command("git", "status", "--porcelain", "--untracked-files=normal")):
         raise OperationError("Wdrożenie wymaga czystego katalogu roboczego na gałęzi main.")
-    command("git", "fetch", "--no-tags", "--no-write-fetch-head", "origin",
+    command("git", "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", "origin",
             "+refs/heads/main:refs/agents-panel/main", timeout=90)
     revision = command("git", "rev-parse", "--verify", "refs/agents-panel/main^{commit}")
     try:
@@ -156,22 +156,83 @@ def fast_forward():
     except OperationError as exc:
         raise OperationError("Lokalny main zawiera commity spoza origin/main.") from exc
     command("git", "merge", "--ff-only", revision, timeout=60, discard=True)
+    return revision
 
 
-def update(target, stage):
-    container = inventory().get(target)
+class NotIdle(OperationError):
+    pass
+
+
+def configured_container(target, *, idle):
+    try:
+        return inventory().get(target)
+    except OSError as exc:
+        if idle:
+            raise NotIdle("Oczekiwanie na dostęp do konfiguracji instancji.") from exc
+        raise OperationError("Nie udało się odczytać konfiguracji instancji.") from exc
+
+
+def require_idle(container):
+    try:
+        sample = container_activity(container)
+    except (OperationError, ValueError, RecursionError):
+        sample = None
+    if sample is None:
+        raise NotIdle("Oczekiwanie na wiarygodny odczyt aktywności.")
+    if sample["total"]:
+        raise NotIdle(f"Oczekiwanie na zakończenie zadań: {sample['total']}.")
+
+
+def diagnosis(container, original_id, target):
+    try:
+        current = command("docker", "inspect", "--format", "{{.Id}} {{.State.Status}}", container).split()
+        if len(current) != 2:
+            raise OperationError()
+    except OperationError:
+        return "Nie udało się potwierdzić stanu kontenera."
+    identity = "Poprzedni kontener" if current[0] == original_id else "Nowy kontener"
+    if current[1] != "running":
+        return f"{identity}: {current[1]}."
+    try:
+        command("docker", "exec", current[0], "/usr/bin/python3", "-I", "-c", PROBE, target, timeout=6, discard=True)
+        return f"{identity} działa i odpowiada na HTTP."
+    except OperationError:
+        return f"{identity} działa, ale test HTTP się nie powiódł."
+
+
+def update(target, stage, *, idle=False):
+    stage("Sprawdzanie stanu kontenera")
+    container = configured_container(target, idle=idle)
     if not container:
+        if idle:
+            raise NotIdle("Instancja jest niedostępna.")
         raise OperationError("Instancja nie jest już skonfigurowana.")
-    previous = command("docker", "inspect", "--format", "{{.Id}} {{.State.Status}} {{.Image}}", container).split()
+    try:
+        previous = command("docker", "inspect", "--format", "{{.Id}} {{.State.Status}} {{.Image}}", container).split()
+    except OperationError as exc:
+        if idle:
+            raise NotIdle("Oczekiwanie na dostępność instancji.") from exc
+        raise OperationError("Nie udało się potwierdzić stanu kontenera.") from exc
     if len(previous) != 3 or previous[1] != "running":
+        if idle:
+            raise NotIdle("Oczekiwanie na uruchomienie instancji.")
         raise OperationError("Można aktualizować tylko uruchomioną instancję.")
+    try:
+        apply_update(target, container, previous, stage, idle)
+    except NotIdle:
+        raise
+    except OperationError as exc:
+        raise OperationError(f"{exc} {diagnosis(container, previous[0], target)}") from exc
+
+
+def apply_update(target, container, previous, stage, idle):
     if target != "reviewer":
         stage("Pobieranie zatwierdzonego main")
-        fast_forward()
+        revision = fast_forward()
     # Compose derives its project from the env file, which can disagree with its filename.
     service = "reviewer" if target == "reviewer" else "agents"
     selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", service)
-    if inventory().get(target) != container or previous[0] not in selected.splitlines():
+    if configured_container(target, idle=idle) != container or previous[0] not in selected.splitlines():
         note = " Katalog wdrożeniowy jest już zsynchronizowany z main." if target != "reviewer" else ""
         raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera." + note)
     if target == "reviewer":
@@ -186,7 +247,10 @@ def update(target, stage):
         stage("Zachowywanie poprzedniego obrazu")
         command("docker", "image", "tag", previous[2], f"arendai-rollback/{container}:previous")
         stage("Budowanie obrazu T3")
-        command("./agentctl", target, "build", "--pull", timeout=3600, discard=True)
+        command("./agentctl", target, "build", "--pull", "--build-arg", "STACK_REVISION=" + revision, timeout=3600, discard=True)
+        if idle:
+            # Use the originally selected container ID for a fresh read at the restart boundary.
+            require_idle(previous[0])
         stage("Odtwarzanie instancji T3")
         command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
                 "--pull", "never", "--wait", "--wait-timeout", "90", service, timeout=180, discard=True)

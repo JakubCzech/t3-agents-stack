@@ -1,0 +1,85 @@
+# Reviewer (pr-review)
+
+A separate container, `reviewer`, runs [pr-review](https://github.com/JakubCzech/pr-review) with its own
+CLI logins (same accounts as the agents, separate sessions and tokens), its own configuration and audit
+trail in the `reviewer-home` volume. It sees neither the agents' volumes nor their projects, and has no
+container engine, so reviews run lint and unit tests but no Docker-based tests. It uses the agents image.
+
+```sh
+cp reviewer/reviewer.env.template reviewer/reviewer.env   # set PR_REVIEW_REPO
+./agentctl <instance> build                               # the shared image (skip if an instance runs already)
+# a custom IMAGE in instances/*.env must be set to the same tag in reviewer/reviewer.env
+./agentctl reviewer up -d
+./agentctl reviewer exec gh auth login --git-protocol https     # the reviewer's own GitHub login
+./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review   # also updates; optional branch or tag
+./agentctl reviewer exec claude auth login
+./agentctl reviewer exec codex login --device-auth
+```
+The container's main process serves the pr-review dashboard (`reviewer/bin/run-reviewer`, restarted when it
+stops, waiting until pr-review is installed). It is published on `DASHBOARD_BIND:DASHBOARD_PORT` from
+`reviewer/reviewer.env`, by default `127.0.0.1:8765` (this host only); set `DASHBOARD_BIND` to the host's VPN
+address to open it there (plain HTTP: never a public address), then `./agentctl reviewer up -d`. On a host
+with ufw, a published port is reached through Docker's own rules, so filter who may reach it before it
+(VPN peers, a firewall in `DOCKER-USER`). The address with the access key:
+```sh
+./agentctl reviewer exec sh -c 'pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC"'
+```
+Agents can send their branches to the reviewer (pr-review remote reviews: `pr-review serve` as an SSH forced
+command on the host). Their connections to the host's sshd come from the instance's network, so a host
+firewall rule for them must name its range: pin it with `AGENTS_SUBNET` in `instances/<name>.env`
+(`./agentctl <name> down`, then `up -d` to apply), e.g.
+`sudo ufw allow proto tcp from 172.31.1.0/24 to <host VPN address> port 22 comment "pr-review: agents"`.
+
+Each instance is a client of its own, named by the forced command of its key in the host's
+`~/.ssh/authorized_keys` (`docker exec -i -u dev reviewer /home/dev/.local/bin/pr-review serve --stdio --client
+agents-<name>`). The server refuses a repository its client is not allowed (`klient … nie może zlecać recenzji
+repozytorium …`): the allowed ones are GitHub `owner/name` patterns (`*` matches any name) in the reviewer's
+`~/.config/pr-review/serve.json`, which lives in the `reviewer-home` volume and is read at every request, so a
+change needs no restart. To allow every repository of an owner:
+```sh
+./agentctl reviewer exec sh -c 'f=~/.config/pr-review/serve.json; cp "$f" "$f.bak" \
+  && jq -c ".clients[\"agents-<name>\"].repos |= ((. // []) + [\"<owner>/*\"] | unique)" "$f.bak" > "$f.new" \
+  && mv "$f.new" "$f" && cat "$f"'
+```
+A trusted client (`"trusted": true`) gets lint and tests of its branches run as the reviewer's account; an
+untrusted one is reviewed like a pull request from a fork, without them. The reviewer's own GitHub login must
+be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
+
+The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
+`172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
+firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role
+(instance metadata), instead of an access key. The repository does not ship such a firewall. With IMDSv1 enabled every
+container already reaches the metadata service; with IMDSv2 only (`http-tokens required`) containers need a hop
+limit of 2, and then every container on the host does. Require IMDSv2 and block the metadata service for all but
+the reviewer before raising the limit, matching both its bridge and its address (adjust the values if you change
+`REVIEWER_BRIDGE` or `REVIEWER_IP`), e.g.:
+```sh
+iptables -N DOCKER-USER 2>/dev/null || true   # Docker creates the chain only when it starts; it keeps an existing one
+iptables -I DOCKER-USER -d 169.254.169.254 -j DROP
+iptables -I DOCKER-USER -i br-reviewer -s 172.30.0.10 -d 169.254.169.254 -j RETURN   # inserted above the DROP
+```
+These rules do not survive a reboot: load them from a oneshot unit (`RemainAfterExit=yes`, a script with `set -e`)
+that runs before Docker, and make `docker.service` require it (`Requires=` and `After=` in a drop-in), so no
+container starts when loading fails. The example is for Docker's iptables backend and IPv4; with IPv6 on the bridges
+block the IPv6 metadata endpoint (`fd00:ec2::254`) the same way with `ip6tables`.
+
+Bedrock with an access key (hosts without an instance role): create an access key for an IAM user that may only call `bedrock:InvokeModel` on the review
+models (ideally limited to this host's IP) and stream it into the container, so the secret is never shown:
+```sh
+aws iam create-access-key --user-name <user> --query 'AccessKey.[AccessKeyId,SecretAccessKey]' --output text \
+  | ssh <host> 'docker exec -i reviewer /usr/local/lib/reviewer/set-aws-credentials'
+./agentctl reviewer exec pr-review doctor --deep               # tools, logins, one live call per model
+```
+Rotate the key by creating a new one the same way and deleting the old one in IAM.
+
+Private Python packages (AWS CodeArtifact): remote reviews of trusted clients install the branch's
+requirements before its checks, with uv. Set `CODEARTIFACT_DOMAIN`, `CODEARTIFACT_OWNER`,
+`CODEARTIFACT_REPOSITORY` (and `CODEARTIFACT_REGION`) in `reviewer/reviewer.env`, then
+`./agentctl reviewer up -d`. `run-reviewer` then runs `reviewer/bin/refresh-codeartifact` at start and every
+6 hours: it gets a token with the container's AWS identity (it needs `codeartifact:GetAuthorizationToken`,
+`sts:GetServiceBearerToken` and `codeartifact:ReadFromRepository`) and writes the repository as a uv index to
+`~/.config/uv/uv.toml` (mode 600). The checks of a trusted branch run with the same access, so they can read
+that token, as they can already use the instance role.
+
+Reviews run the repository's lint and tests inside this container, with access to its logins. Review
+only branches you trust until the checks run under a separate user (planned with remote reviews).

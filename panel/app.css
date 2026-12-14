@@ -62,3 +62,12 @@ dialog p { color: #d3ded5 }
   .metrics span { font-size: .75rem } .metrics strong { font-size: 1.8rem } .metrics .service-metric { font-size: .95rem }
   .layout { grid-template-columns: 1fr; gap: 0; margin-top: 23px } .card, .review { padding: 15px }
 }
+.versions, #metric-target, #push-info { margin: 10px 0; font-size: .88rem }
+.versions p, figure { margin: 4px 0 }
+.versions ul { margin: 6px 0; padding-left: 1.4rem; overflow-wrap: anywhere }
+#idle-option:not([hidden]) { display: block; padding: 12px 0 }
+#metric-target { padding: .5rem; max-width: 100% }
+figure { padding: 12px 16px }
+figure canvas { display: block; width: 100%; height: 54px }
+figure small { color: var(--muted) }
+.row:target { outline: 2px solid var(--green); outline-offset: -2px }

@@ -1,0 +1,43 @@
+# Release notes
+
+## Next release · Panel operations
+
+This release extends the VPN panel shipped in PRs 24 and 25. Operators can leave a T3 update
+waiting on the host, compare deployed and available builds, inspect an hour of resource usage,
+and opt into job notifications. Existing HTTP clients can still submit an immediate update.
+
+### Upgrade an existing host
+
+1. Check the update history and wait for any active deployment to finish. Stop the panel with
+   `systemctl --user stop agents-panel`. Back up its state directory under the same account with
+   owner-only permissions. The default is `~/.local/state/agents-panel`. Include the entire SQLite
+   state and retain the current deployment commit for rollback.
+2. In the clean deployment checkout, run `git switch main` and `git pull --ff-only` after the PR
+   is merged. Start the existing unit with `systemctl --user start agents-panel`. The first start
+   migrates previous jobs as immediate updates and retains their history. Waiting jobs survive a
+   subsequent panel restart. Running jobs are marked interrupted for operator inspection.
+3. For push, complete the [optional host and phone setup](panel.md#update-notifications).
+   For the image revision label, deploy one T3 instance from the updated panel when convenient.
+   Other instances continue using their current image.
+
+### Acceptance checks
+
+Open the panel over VPN. Confirm container state and CPU/RAM readings. Allow two minutes for a
+chart segment and up to five minutes for the main comparison. Submit a deferred update on a test
+instance with an active task, cancel it and confirm the container ID is unchanged. For the next
+test update, allow the queue to finish and open its notification from a subscribed iPhone.
+
+### Rollback
+
+Finish any active job, stop the panel, and keep a separate copy of the current state. Restore the
+deployment account's local `main` branch to the saved commit and keep that branch checked out.
+Restore the service override and pre-upgrade state backup before starting the older panel. Its
+queue cannot insert new requests into the migrated schema and would treat a queued idle-only
+request as an immediate update.
+Jobs created after that backup are present only in the saved newer state. Rolling back an individual
+container image is a separate operation. [Rollback after a panel update](panel.md#recover-a-t3-instance)
+
+## Previous release · iPhone Home Screen panel
+
+PR 25 introduced standalone launch and HTTPS. Use a certificate trusted by the phone for the VPN
+IP, install the app from Safari, and sign in once on the Home Screen. [iPhone setup](panel.md#install-on-iphone)

@@ -1,0 +1,23 @@
+# Documentation
+
+| Task | Guide |
+| --- | --- |
+| Create an instance, pair a device, configure provider logins or shared rules | [T3 instances](instances.md) |
+| Configure the isolated reviewer, SSH clients and repository access | [pr-review](reviewer.md) |
+| Install the host service and iPhone app | [Operations panel](panel.md) |
+| Schedule an update, read metrics and diagnose failures | [Panel operations](panel.md#waiting-for-t3-tasks) |
+| Configure notifications for an installed PWA | [Web Push](panel.md#update-notifications) |
+| Change pinned tool versions, rebuild or roll back an image | [Image maintenance](../UPDATING.md) |
+| See what changed | [Changelog](CHANGELOG.md) |
+| Upgrade an existing deployment and verify it | [Release notes](release-notes.md) |
+
+## Repository layout
+
+| Path | Role |
+| --- | --- |
+| [Dockerfile](../Dockerfile) and [compose.yml](../compose.yml) | Shared agent image, build arguments, mounts and resource limits |
+| [agentctl](../agentctl) and [instances](../instances/) | Compose entry point and per-instance settings template |
+| [rules](../rules/) and [startup script](../bin/start-agents) | Shared agent instructions and links created at container startup |
+| [reviewer](../reviewer/) | Reviewer service definition, default settings and installer |
+| [panel](../panel/) | Host service, SQLite queue and mobile PWA |
+| [tests](../tests/) | Local and CI regression suites |

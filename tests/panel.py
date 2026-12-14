@@ -108,13 +108,14 @@ class PanelTests(unittest.TestCase):
     def test_fixed_update_steps_and_failure(self):
         for target in ("work", "reviewer"):
             with self.subTest(target=target), patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward") as sync:
+                sync.return_value = "b" * 40
                 cmd.side_effect = lambda *args, **kw: ("id running sha256:old" if args[1] == "inspect" else "id")
                 stack.update(target, lambda _: None)
                 calls = [call.args for call in cmd.call_args_list]
                 if target == "work":
                     sync.assert_called_once()
                     self.assertLess(calls.index(("docker", "image", "tag", "sha256:old", "arendai-rollback/agents-work:previous")),
-                                    calls.index(("./agentctl", "work", "build", "--pull")))
+                                    calls.index(("./agentctl", "work", "build", "--pull", "--build-arg", "STACK_REVISION=" + "b" * 40)))
                     self.assertIn(("./agentctl", "work", "up", "-d", "--force-recreate", "--no-deps",
                                    "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90",
                                    "agents"), calls)
@@ -123,12 +124,12 @@ class PanelTests(unittest.TestCase):
                     self.assertLess(calls.index(("docker", "exec", "reviewer", "/usr/local/lib/reviewer/install-pr-review")),
                                     calls.index(("./agentctl", "reviewer", "restart")))
                 self.assertEqual(calls[-1][-2:], (stack.PROBE, target))
-        with patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward"):
-            cmd.side_effect = ["id running sha256:old", "id", "", stack.OperationError("build failed")]
-            with self.assertRaises(stack.OperationError):
+        with patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward", return_value="b" * 40):
+            cmd.side_effect = ["id running sha256:old", "id", "", stack.OperationError("build failed"), "id running", ""]
+            with self.assertRaisesRegex(stack.OperationError, "Poprzedni kontener działa i odpowiada"):
                 stack.update("work", lambda _: None)
             self.assertFalse(any("up" in c.args for c in cmd.call_args_list))
-            cmd.side_effect = ["id running sha256:old", "other-id"]
+            cmd.side_effect = ["id running sha256:old", "other-id", "id running", ""]
             with self.assertRaisesRegex(stack.OperationError, "Compose"):
                 stack.update("work", lambda _: None)
             cmd.reset_mock()
@@ -267,6 +268,32 @@ class PanelTests(unittest.TestCase):
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}
                 self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
+                job_id = "d" * 32
+                for url in ("/?job=" + job_id, "/?signin&job=" + job_id):
+                    status, mime, body = send("GET", url)
+                    self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
+                    self.assertIn(f'href="/?signin&amp;job={job_id}"'.encode(), body)
+                    self.assertEqual(send("GET", url, **headers), send("GET", "/", **headers))
+                deferred = json.dumps({"target": "work", "id": job_id, "mode": "idle"})
+                self.assertEqual(send("POST", "/api/updates", deferred, Origin=httpd.origin, **headers)[0], 202)
+                self.assertEqual(send("POST", "/api/cancel", json.dumps({"id": job_id}),
+                                      Origin="https://elsewhere", **headers)[0], 403)
+                self.assertEqual(send("POST", "/api/cancel", json.dumps({"id": job_id}),
+                                      Origin=httpd.origin, **headers)[0], 202)
+                self.assertEqual(send("GET", "/api/jobs/" + job_id)[0], 401)
+                self.assertEqual(json.loads(send("GET", "/api/jobs/" + job_id, **headers)[2])["state"], "cancelled")
+                self.assertEqual(send("POST", "/api/updates", deferred.replace("work", "reviewer"),
+                                      Origin=httpd.origin, **headers)[0], 400)
+                sub = {"endpoint": "https://web.push.apple.com/example", "keys": {
+                    "auth": base64.urlsafe_b64encode(bytes(16)).decode().rstrip("="),
+                    "p256dh": base64.urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("=")}}
+                self.assertEqual(send("POST", "/api/subscribe", json.dumps(sub), Origin=httpd.origin, **headers)[0], 503)
+                httpd.panel.notifier = unittest.mock.Mock(public="example")
+                for path, data in [("/api/subscribe", sub), ("/api/unsubscribe", {"endpoint": sub["endpoint"]})]:
+                    self.assertEqual(send("POST", path, json.dumps(data), Origin=httpd.origin, **headers)[0], 200)
+                    with self.jobs.db() as db:
+                        self.assertEqual(db.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0],
+                                         1 if path == "/api/subscribe" else 0)
                 body = json.dumps({"target": "work", "id": "a" * 32})
                 self.assertEqual(send("POST", "/api/updates", body, Origin="http://" + httpd.authority,
                                       **headers)[0], 403)

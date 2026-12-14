@@ -21,6 +21,20 @@ class Jobs:
                 CREATE UNIQUE INDEX IF NOT EXISTS one_update ON jobs ((1))
                     WHERE state IN ('queued', 'running');
             """)
+            if "mode" not in {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN mode TEXT NOT NULL DEFAULT 'now'")
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS metrics (
+                    target TEXT, minute INTEGER, cpu REAL, memory REAL, PRIMARY KEY(target, minute)
+                );
+                CREATE TABLE IF NOT EXISTS subscriptions (endpoint TEXT PRIMARY KEY, subscription TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS deliveries (
+                    job TEXT, endpoint TEXT REFERENCES subscriptions(endpoint) ON DELETE CASCADE,
+                    attempts INTEGER DEFAULT 0, due INTEGER NOT NULL, PRIMARY KEY(job, endpoint)
+                );
+            """)
+            for row in db.execute("SELECT id FROM jobs WHERE state='running'").fetchall():
+                self.schedule_deliveries(db, row["id"])
             db.execute("UPDATE jobs SET state='interrupted', stage=?, finished=? WHERE state='running'",
                        ("Panel został uruchomiony ponownie. Sprawdź stan instancji.", int(time.time())))
 
@@ -28,26 +42,45 @@ class Jobs:
     def db(self):
         with closing(sqlite3.connect(self.path, timeout=5)) as db, db:
             db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
             yield db
 
-    def enqueue(self, job_id, target):
+    def enqueue(self, job_id, target, mode="now"):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            previous = db.execute("SELECT target FROM jobs WHERE id=?", (job_id,)).fetchone()
+            previous = db.execute("SELECT target, mode FROM jobs WHERE id=?", (job_id,)).fetchone()
             if previous:
-                if previous["target"] != target:
+                if previous["target"] != target or previous["mode"] != mode:
                     raise Busy("Identyfikator zlecenia został już użyty.")
                 return
             try:
-                db.execute("INSERT INTO jobs VALUES (?, ?, 'queued', '', ?, NULL)",
-                           (job_id, target, int(time.time())))
+                db.execute("INSERT INTO jobs (id,target,state,stage,created,mode) VALUES (?,?,'queued','',?,?)",
+                           (job_id, target, int(time.time()), mode))
             except sqlite3.IntegrityError as exc:
                 raise Busy("Trwa już aktualizacja lub inne zlecenie czeka w kolejce.") from exc
 
-    def take(self):
+    def cancel(self, job_id):
+        with self.db() as db:
+            cursor = db.execute("""UPDATE jobs SET state='cancelled', finished=?, stage=''
+                                   WHERE id=? AND mode='idle' AND state='queued'""", (int(time.time()), job_id))
+            if not cursor.rowcount and not db.execute("SELECT 1 FROM jobs WHERE id=? AND state='cancelled'",
+                                                       (job_id,)).fetchone():
+                raise Busy("Zlecenie już się rozpoczęło lub nie czeka na bezczynność.")
+
+    def waiting(self):
+        with self.db() as db:
+            return db.execute("SELECT id,target FROM jobs WHERE mode='idle' AND state='queued'").fetchone()
+
+    def defer(self, job_id, reason):
+        with self.db() as db:
+            db.execute("""UPDATE jobs SET stage=?, state='queued' WHERE id=? AND mode='idle'
+                          AND state IN ('queued','running')""", (reason, job_id))
+
+    def take(self, idle_id=None):
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
-            row = db.execute("SELECT id, target FROM jobs WHERE state='queued'").fetchone()
+            row = db.execute("""SELECT id,target,mode FROM jobs WHERE state='queued'
+                                AND (mode='now' OR id=?)""", (idle_id,)).fetchone()
             if row:
                 db.execute("UPDATE jobs SET state='running' WHERE id=?", (row["id"],))
             return row
@@ -61,6 +94,20 @@ class Jobs:
             db.execute("""UPDATE jobs SET state=?, stage=CASE WHEN ?='failed' AND stage<>''
                           THEN stage || ' — ' || ? ELSE ? END, finished=? WHERE id=?""",
                        (state, state, message, message, int(time.time()), job_id))
+
+            self.schedule_deliveries(db, job_id)
+
+    @staticmethod
+    def schedule_deliveries(db, job_id):
+        db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM jobs WHERE finished < ?)",
+                   (int(time.time()) - 3600,))
+        db.execute("""INSERT OR IGNORE INTO deliveries(job,endpoint,due)
+                      SELECT ?,endpoint,? FROM subscriptions""", (job_id, int(time.time())))
+
+    def get(self, job_id):
+        with self.db() as db:
+            row = db.execute("SELECT * FROM jobs WHERE id=?", (job_id,)).fetchone()
+            return dict(row) if row else None
 
     def recent(self):
         with self.db() as db:
