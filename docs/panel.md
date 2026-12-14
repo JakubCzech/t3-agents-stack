@@ -156,6 +156,13 @@ multiple cores. RAM is the memory in use in MiB. The host stores the last valid 
 each minute and expires old points after one hour. The displayed maximum is the highest of
 those retained readings. Gaps mean no measurement was available.
 
+The **Dysk VPS** section measures the filesystem containing the deployment checkout. It shows
+used and total space in GiB, space available to the deployment account, and the percentage
+used (used bytes divided by total capacity). Reserved filesystem blocks may account for a
+difference between total capacity and the sum of used and available space. The hour chart
+records the last valid percentage in each minute on a 0–100% scale. This host reading is
+shared across all instances and remains available when Docker is down.
+
 ## Failed updates
 
 Open the job under **Recent updates** (`Ostatnie aktualizacje`). Its last stage identifies whether fetching, building,

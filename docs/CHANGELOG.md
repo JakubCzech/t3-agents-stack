@@ -3,6 +3,8 @@
 ## Unreleased
 
 - The panel and its installed PWA use the VPS hostname or a display name set with `AGENTS_PANEL_NAME`.
+- The panel shows used and available disk space on the VPS filesystem containing the checkout,
+  with one hour of usage history.
 - T3 updates can wait for idle agents and be cancelled while queued. A fresh activity check
   before recreation catches work submitted during a build.
 - The panel displays installed and available T3 versions, Git revisions and recent changes on main.

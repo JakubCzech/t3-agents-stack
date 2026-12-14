@@ -22,6 +22,11 @@ and opt into job notifications. Existing HTTP clients can still submit an immedi
 
 ### Acceptance checks
 
+On first launch, verify the environment name in the page header and available space under
+**Dysk VPS**. The name defaults to the VPS hostname. Set `AGENTS_PANEL_NAME` in the panel
+service for a custom label. The updated Basic authentication realm may prompt for the existing
+panel credentials again. Disk history starts with the first sample after upgrade.
+
 Open the panel over VPN. Confirm container state and CPU/RAM readings. Allow two minutes for a
 chart segment and up to five minutes for the main comparison. Submit a deferred update on a test
 instance with an active task, cancel it and confirm the container ID is unchanged. For the next

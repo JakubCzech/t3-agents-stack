@@ -1,6 +1,17 @@
-"""One hour of per-instance Docker measurements in minute buckets, on the host."""
+"""One hour of instance and host filesystem measurements in minute buckets."""
 import math
 import re
+import shutil
+
+
+def host_disk(path):
+    try:
+        total, used, free = shutil.disk_usage(path)
+    except OSError:
+        return None
+    if not total:
+        return None
+    return {"total": total, "used": used, "free": free, "percent": round(100 * used / total, 1)}
 
 
 def memory_mib(text):
@@ -14,9 +25,10 @@ def memory_mib(text):
 
 
 def record(jobs, snapshot):
-    minute = snapshot["sampled"] // 60 * 60
+    minute = snapshot.get("diskSampled", snapshot["sampled"]) // 60 * 60
     rows = []
-    for instance in snapshot["instances"]:
+    instances = () if snapshot.get("issue") else snapshot["instances"]
+    for instance in instances:
         stats = instance["stats"]
         if not stats:
             continue
@@ -30,6 +42,9 @@ def record(jobs, snapshot):
     with jobs.db() as db:
         db.execute("DELETE FROM metrics WHERE minute <= ?", (minute - 3600,))
         db.executemany("INSERT OR REPLACE INTO metrics VALUES (?,?,?,?)", rows)
+        db.execute("DELETE FROM disk_metrics WHERE minute <= ?", (minute - 3600,))
+        if snapshot.get("disk") is not None:
+            db.execute("INSERT OR REPLACE INTO disk_metrics VALUES (?,?)", (minute, snapshot["disk"]["percent"]))
 
 
 def history(jobs, now):
@@ -39,3 +54,9 @@ def history(jobs, now):
                 "SELECT target,minute,cpu,memory FROM metrics WHERE minute>? ORDER BY minute", (now - 3600,)):
             result.setdefault(target, []).append([minute, round(cpu, 2), round(memory, 2)])
     return result
+
+
+def disk_history(jobs, now):
+    with jobs.db() as db:
+        return [list(row) for row in db.execute(
+            "SELECT minute,percent FROM disk_metrics WHERE minute>? ORDER BY minute", (now - 3600,))]

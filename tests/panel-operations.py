@@ -145,6 +145,34 @@ class Operations(unittest.TestCase):
                          [[6060, 225.0, 1024.0], [9600, 30.0, 1.91]])
         self.assertEqual(telemetry.history(jobs, 14000), {})
 
+    def test_host_disk_uses_checkout_mount_and_keeps_history_independent_of_docker(self):
+        jobs = Jobs(self.path)
+        panel = server.Panel(jobs)
+        instance = {"target": "work", "stats": {"cpu": "10%", "memory": "32MiB / 4GiB"}}
+
+        def sample(now, usage, docker_available=True):
+            with patch.object(server.time, "time", return_value=now), \
+                    patch.object(stack, "snapshot", return_value={"sampled": now, "instances": [instance]},
+                                 side_effect=None if docker_available else stack.OperationError()), \
+                    patch.object(telemetry.shutil, "disk_usage", side_effect=[usage]) as read_disk:
+                panel.sample()
+                read_disk.assert_called_once_with(stack.ROOT)
+
+        sample(6000, (1000, 100, 850))
+        sample(6030, (1000, 250, 700))
+        self.assertEqual(panel.status["disk"], {"total": 1000, "used": 250, "free": 700, "percent": 25.0})
+        sample(6060, OSError())
+        self.assertIsNone(panel.status["disk"])
+        self.assertNotIn("issue", panel.status)
+        sample(6120, (1000, 900, 50), docker_available=False)
+        self.assertEqual(telemetry.disk_history(Jobs(self.path), 6120), [[6000, 25.0], [6120, 90.0]])
+        self.assertEqual([row[0] for row in telemetry.history(jobs, 6120)["work"]], [6000, 6060])
+        sample(9600, (0, 0, 0), docker_available=False)
+        self.assertIsNone(panel.status["disk"])
+        self.assertEqual(telemetry.disk_history(jobs, 9600), [[6120, 90.0]])
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM disk_metrics").fetchone()[0], 1)
+
     def test_versions_follow_origin_without_moving_checkout(self):
         repo, remote = self.root / "local", self.root / "origin"
         def git(*args):

@@ -75,12 +75,14 @@ class Panel:
 
     def sample(self):
         try:
-            self.status = stack.snapshot()
+            status = stack.snapshot()
+        except (stack.OperationError, OSError, ValueError):
+            status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
+        self.status = {**status, "disk": telemetry.host_disk(stack.ROOT), "diskSampled": int(time.time())}
+        try:
             telemetry.record(self.jobs, self.status)
         except sqlite3.Error:
             pass  # The live readings remain useful if the history store is busy.
-        except (stack.OperationError, OSError, ValueError):
-            self.status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
 
     def observe(self):
         while not self.stop.is_set():
@@ -223,11 +225,13 @@ class Handler(BaseHTTPRequestHandler):
             panel = self.server.panel
             try:
                 jobs = panel.jobs.recent()
-                history = telemetry.history(panel.jobs, int(time.time()))
+                now = int(time.time())
+                history = telemetry.history(panel.jobs, now)
+                disk_history = telemetry.disk_history(panel.jobs, now)
             except sqlite3.Error:
                 self.reply(503, {"error": "Historia aktualizacji jest chwilowo niedostępna."})
                 return
-            self.reply(200, {**panel.status, "jobs": jobs, "history": history, "versions": panel.versions,
+            self.reply(200, {**panel.status, "jobs": jobs, "history": history, "diskHistory": disk_history, "versions": panel.versions,
                              "pushKey": panel.notifier.public if panel.notifier else None})
         elif re.fullmatch(r"/api/jobs/[a-f0-9]{32}", self.path):
             try:

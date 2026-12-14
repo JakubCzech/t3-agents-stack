@@ -40,29 +40,48 @@ function drawMetrics() {
   const charts = byId("charts");
   charts.replaceChildren();
   if (!Array.isArray(rows) || !rows.length) { charts.append(empty("Brak pomiarów z ostatniej godziny.")); return; }
-  const end = Math.floor((metricsData.sampled || Date.now() / 1000) / 60) * 60, start = end - 59 * 60;
-  for (const [index, title, unit] of [[1, "CPU", "%"], [2, "RAM", " MiB"]]) {
-    const max = Math.max(...rows.map(r => r[index])), last = rows[rows.length - 1];
-    const label = title + " · ostatnio " + last[index] + unit + " · maks. " + max + unit;
-    const figure = node("figure"), canvas = node("canvas");
-    canvas.width = 600; canvas.height = 100;
-    canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", label);
-    figure.append(node("figcaption", label), canvas, node("small", clock(start * 1000) + " – " + clock(end * 1000)));
-    charts.append(figure);
-    const ctx = canvas.getContext("2d");
-    ctx.strokeStyle = ctx.fillStyle = index === 1 ? "#b6e89a" : "#8bcfe0";
-    ctx.lineWidth = 3;
-    let previous;
-    for (const [minute, cpu, memory] of rows) {
-      const x = 3 + (minute - start) / (end - start) * 594;
-      const y = 95 - (index === 1 ? cpu : memory) / (max || 1) * 88;
-      if (previous && minute - previous.minute <= 60) {
-        ctx.beginPath(); ctx.moveTo(previous.x, previous.y); ctx.lineTo(x, y); ctx.stroke();
-      }
-      ctx.fillRect(x - 2, y - 2, 4, 4);
-      previous = {minute, x, y};
-    }
+  for (const [index, title, unit, color] of [[1, "CPU", "%", "#b6e89a"], [2, "RAM", " MiB", "#8bcfe0"]]) {
+    charts.append(metricChart(rows.map(row => [row[0], row[index]]), metricsData.sampled, title, unit, color));
   }
+}
+
+function metricChart(points, sampled, title, unit, color, scale) {
+  const end = Math.floor((sampled || Date.now() / 1000) / 60) * 60, start = end - 59 * 60;
+  const max = Math.max(...points.map(point => point[1])), last = points[points.length - 1][1];
+  const label = title + " · ostatnio " + last + unit + " · maks. " + max + unit;
+  const figure = node("figure"), canvas = node("canvas");
+  canvas.width = 600; canvas.height = 100;
+  canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", label);
+  figure.append(node("figcaption", label), canvas, node("small", clock(start * 1000) + " – " + clock(end * 1000)));
+  const ctx = canvas.getContext("2d");
+  ctx.strokeStyle = ctx.fillStyle = color;
+  ctx.lineWidth = 3;
+  let previous;
+  for (const [minute, value] of points) {
+    const x = 3 + (minute - start) / (end - start) * 594;
+    const y = 95 - value / (scale || max || 1) * 88;
+    if (previous && minute - previous.minute <= 60) {
+      ctx.beginPath(); ctx.moveTo(previous.x, previous.y); ctx.lineTo(x, y); ctx.stroke();
+    }
+    ctx.fillRect(x - 2, y - 2, 4, 4);
+    previous = {minute, x, y};
+  }
+  return figure;
+}
+
+function renderDisk(data) {
+  const usage = byId("disk-usage"), disk = data.disk;
+  if (disk) {
+    const size = bytes => (bytes / 2 ** 30).toLocaleString("pl-PL", {maximumFractionDigits: 2}) + " GiB";
+    usage.textContent = "Zajęte: " + size(disk.used) + " z " + size(disk.total) +
+      " (" + disk.percent.toLocaleString("pl-PL") + "%) · Wolne: " + size(disk.free);
+  } else {
+    usage.textContent = "Bieżący pomiar dysku jest niedostępny.";
+  }
+  const chart = byId("disk-chart");
+  chart.replaceChildren(data.diskHistory?.length
+    ? metricChart(data.diskHistory, data.diskSampled, "Zajętość dysku", "%", "#e7b778", 100)
+    : empty("Brak pomiarów z ostatniej godziny."));
 }
 
 function readJobLink() {
