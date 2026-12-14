@@ -1,4 +1,4 @@
-# Arendai agent stack
+# T3 agent stack
 
 Run T3 Code, Claude Code, Codex, Grok, Copilot CLI and Antigravity in separate per-instance
 Docker environments on an amd64 host. Each instance has its own home volume, project directory,
@@ -30,8 +30,8 @@ for the VPN firewall, CLI logins and per-instance settings.
 
 ## VPN operations panel
 
-From your phone, check active tasks, one hour of CPU and RAM, the deployed build and changes
-available on `main`. Queue a T3 update now or after tasks finish, cancel a waiting update, or
+From your phone, check active tasks, instance CPU and RAM, disk space on the VPS, and the last
+hour of usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update, or
 open and update pr-review. The iPhone app can send a notification when a job finishes.
 
 After [host setup](docs/panel.md#set-up-the-host), open `http://10.8.0.1:8780` over WireGuard.

@@ -27,6 +27,7 @@ class Jobs:
                 CREATE TABLE IF NOT EXISTS metrics (
                     target TEXT, minute INTEGER, cpu REAL, memory REAL, PRIMARY KEY(target, minute)
                 );
+                CREATE TABLE IF NOT EXISTS disk_metrics (minute INTEGER PRIMARY KEY, percent REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS subscriptions (endpoint TEXT PRIMARY KEY, subscription TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS deliveries (
                     job TEXT, endpoint TEXT REFERENCES subscriptions(endpoint) ON DELETE CASCADE,

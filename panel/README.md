@@ -1,4 +1,4 @@
-# Arendai operations panel
+# T3 operations panel
 
 The host service, HTTPS setup and operator workflows are documented in the [panel guide](../docs/panel.md).
 

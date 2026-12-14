@@ -1,5 +1,8 @@
 "use strict";
 
+const panelName = "{{PANEL_NAME}}";
+const nameText = panelName.replaceAll("&", "&amp;").replaceAll("<", "&lt;");
+
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
 
@@ -21,11 +24,11 @@ self.addEventListener("fetch", event => {
     return response;
   }).catch(() => new Response(`<!doctype html>
 <html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark"><title>Arendai · Brak połączenia</title>
+<meta name="color-scheme" content="dark"><title>${nameText} · Brak połączenia</title>
 <style>html{background:#101715;color:#eff5ed;font:100%/1.5 system-ui}main{max-width:28rem;margin:14vh auto;padding:0 1rem}
 h1{line-height:1.15}a{display:inline-block;padding:.75rem 1rem;background:#b6e89a;color:#192516;border-radius:.5rem}</style>
 <main><h1>Brak połączenia z panelem</h1>
-<p>Sprawdź połączenie z VPN Arendai, aby zobaczyć zadania i stan instancji.</p>
+<p>Połącz się z VPN, aby zobaczyć zadania i stan instancji w środowisku ${nameText}.</p>
 <p><a href="${retry}">Spróbuj ponownie</a></p></main></html>`, {
     status: 503,
     headers: {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
@@ -39,7 +42,7 @@ self.addEventListener("push", event => {
   const id = /^[a-f0-9]{32}$/.test(payload.id) ? payload.id : "";
   const result = {success: "Aktualizacja zakończona", failed: "Aktualizacja nie powiodła się",
     interrupted: "Aktualizacja przerwana"};
-  event.waitUntil(self.registration.showNotification("Arendai", {
+  event.waitUntil(self.registration.showNotification(panelName, {
     body: result[payload.state] || "Nowy wynik aktualizacji", icon: "/icon-192.png",
     tag: "update-" + id, data: {id}
   }));

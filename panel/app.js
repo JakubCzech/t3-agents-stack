@@ -65,10 +65,11 @@ function card(instance, busy, versions) {
 }
 
 function render(data) {
-  byId("timestamp").textContent = data.sampled ? "Pomiar o " + clock(data.sampled * 1000) : "Brak pomiaru";
+  byId("timestamp").textContent = data.sampled ? "Pomiar Dockera o " + clock(data.sampled * 1000) : "Brak pomiaru Dockera";
   issue(data.issue);
   showPushOption(data.pushKey);
-  const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions]);
+  const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions,
+    data.disk, data.diskHistory, Math.floor((data.diskSampled || 0) / 60)]);
   if (key === signature) return;
   signature = key;
   const agents = data.instances.filter(i => i.target !== "reviewer");
@@ -106,6 +107,7 @@ function render(data) {
   else controls.append(node("span", data.sampled ? "Usługa nie jest skonfigurowana." : "Oczekiwanie na dane.", "meta"));
   byId("review-tools").replaceChildren(controls);
   renderMetrics(data);
+  renderDisk(data);
   byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(jobRow) : [empty("Brak zleconych aktualizacji.")]));
   showLinkedJob(data.jobs);
 }

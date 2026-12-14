@@ -1,5 +1,5 @@
 [Unit]
-Description=Arendai agents operations panel
+Description=T3 agents operations panel
 
 [Service]
 Type=simple

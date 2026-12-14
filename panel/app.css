@@ -13,8 +13,8 @@ header, main { padding-left: env(safe-area-inset-left); padding-right: env(safe-
 #install-help summary { cursor: pointer; padding: 12px 0 }
 .top, .heading, .card-head, .actions, .row-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 .top { min-height: 64px }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 24px; font-weight: 720; letter-spacing: -.055em }
-.brand i { width: 21px; height: 23px; display: inline-block; transform: skew(-14deg); border: solid var(--green); border-width: 0 7px; border-radius: 2px }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 0; overflow-wrap: anywhere; font-size: 24px; font-weight: 720; letter-spacing: -.055em }
+.brand i { flex: none; width: 21px; height: 23px; display: inline-block; transform: skew(-14deg); border: solid var(--green); border-width: 0 7px; border-radius: 2px }
 .network, #timestamp, .meta, .metrics span { color: var(--muted); font-size: .86rem }
 .network::before { content: ''; display: inline-block; border: 1px solid var(--green); border-radius: 50%; width: 7px; height: 7px; margin-right: 8px }
 .heading { margin: 38px 0 22px; align-items: baseline }
