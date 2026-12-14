@@ -4,7 +4,7 @@ Use this roadmap to propose and track future features.
 
 ## Example proposal
 
-**Operations panel install smoke test.** The panel manifest and referenced icons pass an automated check from the same base path used by the host.
+**Delivered example.** The HTTPS panel test serves the manifest and referenced icons from the host asset paths. [Panel tests](../tests/panel.py)
 
 ## Feature proposal template
 

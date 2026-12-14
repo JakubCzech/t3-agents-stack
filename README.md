@@ -24,14 +24,15 @@ projects dir (`/home/dev/projects/<name>`) and T3 port on the WireGuard IP (`10.
 
 | Task | Where to start |
 | --- | --- |
-| Set up | On the configured host, use `./agentctl list` to inspect the available instances. [Setup instructions](#usage). |
+| Set up | [Create an agent instance](#new-instance) or [install the host operations panel](panel/README.md#set-up-the-host). |
 | Verify | `tests/run.sh` runs the same harness as CI. |
 | Find documentation | [Documentation index](docs/README.md) · [Status](docs/STATUS.md) · [Changelog](docs/CHANGELOG.md) · [Release notes](docs/RELEASE_NOTES.md) · [Roadmap](docs/ROADMAP.md) |
 
 ## Usage
 ```sh
 ./agentctl list
-./agentctl work ps | logs -f | restart | down
+./agentctl work ps
+./agentctl work logs -f
 ./agentctl work exec claude           # or, from zsh: agents claude / agents @work claude
 ./agentctl work pair minis            # T3 pairing token (5 min) with the published address (BIND_IP:T3_PORT)
 ```
@@ -60,7 +61,7 @@ It is off by default and the mobile app cannot toggle it, so enable it on the se
 ./agentctl <name> exec sh -c 'printf "%s\n" "{\"providerInstances\":{\"cursor\":{\"driver\":\"cursor\",\"enabled\":true}}}" > ~/.t3/userdata/settings.json'
 docker restart agents-<name>
 ```
-(The plain "Grok" provider entry is locked off in T3 0.1.14.)
+The 0.1.14 setup guide recorded the plain "Grok" entry as disabled. The stack currently pins 0.1.15.
 Inside a new instance create its GitHub key once:
 `ssh-keygen -t ed25519 -N "" -C agents-<name>@vps -f ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts`
 
@@ -101,7 +102,7 @@ produces a warning and T3 starts. Antigravity CLI looks for global skills elsewh
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
-Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. T3 0.1.14 also has an ACP agent provider
+Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. The T3 0.1.14 setup guide also describes an ACP agent provider
 (driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
 
 ## Private package index

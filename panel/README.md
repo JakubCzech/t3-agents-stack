@@ -96,8 +96,7 @@ interrupted. Check the target before submitting it again.
   recreates just that running instance and checks the T3 HTTP response. Other running containers
   continue on their current image. The new image tag and deployment checkout are shared, so other
   instances can pick them up on their next recreation and shared bind-mounted files can change immediately.
-  Active sessions on the selected instance can be interrupted. For manual recovery see [UPDATING.md](../UPDATING.md#rollback)
-  and use the per-instance backup tag in place of `agents:prev`.
+  Active sessions on the selected instance can be interrupted. For recovery, follow the [per-instance image rollback](../UPDATING.md#after-an-operations-panel-update).
 - **pr-review.** The worker applies the reviewer's configured local image, runs the existing
   `install-pr-review` installer against its configured repository's default branch, restarts the
   service and checks its key-protected HTTP endpoint. Active reviews can be interrupted. If the

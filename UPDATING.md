@@ -52,7 +52,7 @@ curl -fsSL -o /tmp/awscli.zip "https://awscli.amazonaws.com/awscli-exe-linux-x86
 The image is amd64-only (downloaded binaries are x86_64).
 
 ## 2. Bump versions
-Edit the defaults in `compose.yml`, e.g. `T3_VERSION:-0.1.14`.
+Edit the build argument defaults in `compose.yml` and the corresponding standalone defaults in `Dockerfile`. Check the current values in those files before selecting a release.
 Before rebuilding, run `tests/run.sh` to run the same checks as CI. It uses Bash, Git, ShellCheck,
 Python 3, Node.js 18.1 or later, OpenSSL 1.1.1 or later (for the temporary HTTPS test certificate) and util-linux
 (`flock` and `setsid`) on Linux.
@@ -91,6 +91,21 @@ git commit -am "Update T3 to x.y.z, Grok to x.y.z"
 ```
 
 ## Rollback
+
+### After an operations panel update
+
+The panel preserves the previously running agent image under a per-instance tag. If its readiness probe fails or the job is interrupted, inspect the affected instance. The worker does not automatically roll it back. To recreate only the instance named `work` using its saved image, run on the host:
+
+```sh
+docker image inspect arendai-rollback/agents-work:previous --format '{{.Id}}'
+IMAGE=arendai-rollback/agents-work:previous ./agentctl work up -d --no-build --pull never --force-recreate --no-deps --wait agents
+./agentctl work ps
+```
+
+This one invocation overrides the image for that instance and leaves the shared tag and deployment checkout intact. Subsequent recreations use the configured image again. Shared bind mounts still use the host checkout. If the deployed configuration also needs reverting, land a reviewed revert on the deployment branch before the next panel update. The panel requires a clean `main`.
+
+### After the manual image backup in step 3
+
 ```sh
 git checkout HEAD~1 -- compose.yml        # or revert the version bump
 docker tag agents:prev agents:latest
