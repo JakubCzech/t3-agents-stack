@@ -86,7 +86,7 @@ The timestamp identifies the last successful host sample.
 
 Select **Aktualizuj**, check the target in the confirmation and press **Zleć aktualizację**.
 The host keeps the queue and the last results in `~/.local/state/agents-panel/jobs.sqlite`.
-The phone can disconnect after a job is accepted. One update at a time is allowed across the stack.
+The phone can disconnect after a job is accepted. If the panel receives no response within 12 seconds, retry the same request in the open confirmation dialog. It retains its job id. One update at a time is allowed across the stack.
 The panel resumes queued work after a service restart and marks a previously running job as
 interrupted. Check the target before submitting it again.
 

@@ -11,4 +11,4 @@ python3 tests/agentctl.py
 tests/install-pr-review.sh
 python3 tests/set-aws-credentials.py
 python3 tests/panel.py
-node --test tests/panel-worker.cjs
+node --test tests/panel-worker.cjs tests/panel-app.cjs

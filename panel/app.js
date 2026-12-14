@@ -113,13 +113,25 @@ function render(data) {
   }) : [empty("Brak zleconych aktualizacji.")]));
 }
 
+// Include the response body in the deadline. A lost VPN connection can leave its headers readable.
+async function panelRequest(path, options) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const response = await fetch(path, {...options, signal: controller.signal});
+    if (!response.ok) {
+      const detail = await response.json().catch(() => ({}));
+      throw Error(detail?.error || "Serwer odrzucił zlecenie.");
+    }
+    if (options.method !== "POST") return await response.json();
+  } finally { clearTimeout(timer); }
+}
+
 async function refresh() {
   if (pending) return;
   pending = true;
   try {
-    const res = await fetch("/api/status", {cache: "no-store"});
-    if (!res.ok) throw Error();
-    render(await res.json());
+    render(await panelRequest("/api/status", {cache: "no-store"}));
   } catch {
     issue("Nie można odświeżyć danych. Sprawdź połączenie z VPN.");
     signature = "";
@@ -134,16 +146,12 @@ byId("submit").addEventListener("click", async () => {
   sending = true;
   byId("submit").disabled = byId("cancel").disabled = true;
   try {
-    const res = await fetch("/api/updates", {method: "POST", headers: {"Content-Type": "application/json"},
+    await panelRequest("/api/updates", {method: "POST", headers: {"Content-Type": "application/json"},
       body: JSON.stringify(request)});
-    if (!res.ok) {
-      const error = await res.json().catch(() => ({}));
-      throw Error(error.error || "Serwer odrzucił zlecenie.");
-    }
     byId("confirm").close();
     await refresh();
   } catch (error) {
-    byId("feedback").textContent = error instanceof TypeError
+    byId("feedback").textContent = error instanceof TypeError || error.name === "AbortError"
       ? "Brak odpowiedzi. Możesz ponowić to samo zlecenie." : error.message;
   } finally { sending = false; byId("submit").disabled = byId("cancel").disabled = false; }
 });
