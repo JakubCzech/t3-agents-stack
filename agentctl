@@ -12,21 +12,40 @@ cd "$(dirname "$(readlink -f "$0")")"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Read a literal published port without sourcing the rest of the instance settings.
+instance_port() {
+  awk '
+    /^[[:space:]]*(export[[:space:]]+)?T3_PORT[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]+#.*$/, "")
+      sub(/[[:space:]]+$/, "")
+      port = ""
+      if ($0 ~ /^([0-9]+|"[0-9]+"|\047[0-9]+\047)$/) {
+        gsub(/["\047]/, "")
+        sub(/^0+/, "")
+        port = length($0) ? $0 : "0"
+      }
+    }
+    END { print port }
+  ' "$1"
+}
+
 case "${1:-}" in
   ""|-h|--help) sed -n "2,10p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
   list)
+    rc=0
     for f in instances/*.env; do
       [ -e "$f" ] || continue
       n=$(basename "$f" .env)
-      p=$(grep -E "^T3_PORT=" "$f" | cut -d= -f2)
-      s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}")
-      printf "%-12s port %-6s %s\n" "$n" "$p" "${s:-not created}"
+      p=$(instance_port "$f")
+      s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
+      printf "%-12s port %-6s %s\n" "$n" "${p:-unknown}" "${s:-not created}"
     done
     if [ -f reviewer/reviewer.env ]; then
-      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}")
+      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
       printf "%-12s %-11s %s\n" "reviewer" "" "${s:-not created}"
     fi
-    exit 0 ;;
+    exit "$rc" ;;
   new)
     name=${2:-}; port=${3:-}
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name must match [a-z0-9-]"
@@ -40,11 +59,8 @@ case "${1:-}" in
     if [[ -e "instances/$name.env" || -L "instances/$name.env" ]]; then die "instances/$name.env already exists"; fi
     for existing in instances/*.env; do
       [ -e "$existing" ] || continue
-      if grep -Eq "^[[:space:]]*(export[[:space:]]+)?T3_PORT[[:space:]]*=[[:space:]]*(0*$port|\"0*$port\"|'0*$port')[[:space:]]*(#.*)?$" "$existing"; then
-        die "port $port already used"
-      elif [ "$?" != 1 ]; then
-        die "cannot read instance settings: $existing"
-      fi
+      configured=$(instance_port "$existing") || die "cannot read instance settings: $existing"
+      if [[ "$configured" == "$port" ]]; then die "port $port already used"; fi
     done
     staged=$(mktemp instances/.new-instance.XXXXXX)
     trap 'rm -f -- "$staged"' EXIT
@@ -94,7 +110,7 @@ case "${1:-}" in
     # T3 names the address it listens on inside the container, which no client can reach: print the
     # published one (BIND_IP:T3_PORT) instead, and leave out its QR code, which encodes the inner address.
     bind=$(grep -E "^BIND_IP=" "$env" | cut -d= -f2-)
-    port=$(grep -E "^T3_PORT=" "$env" | cut -d= -f2-)
+    port=$(instance_port "$env")
     if [ -z "$bind" ] || [ -z "$port" ]; then
         die "BIND_IP and T3_PORT must be set in $env"
     fi

@@ -22,10 +22,26 @@ class NewInstance(unittest.TestCase):
                          'exec /bin/mkdir -p "$FIXTURE_ROOT/projects/${2##*/}"\n')
         mkdir.chmod(0o700)
 
-    def new(self, name, port):
-        return subprocess.run([self.root / "agentctl", "new", name, port], capture_output=True, timeout=10,
+    def invoke(self, *args):
+        return subprocess.run([self.root / "agentctl", *args], capture_output=True, timeout=10,
                               env={**os.environ, "PATH": str(self.root) + os.pathsep + os.environ["PATH"],
                                    "FIXTURE_ROOT": str(self.root)})
+
+    def new(self, name, port):
+        return self.invoke("new", name, port)
+
+    def test_list_reads_effective_literal_ports_even_if_engine_is_down(self):
+        docker = self.root / "docker"
+        docker.write_text("#!/bin/sh\nexit 1\n")
+        docker.chmod(0o700)
+        (self.instances / "work.env").write_text("T3_PORT=81\nexport T3_PORT = '00080' # actual\n")
+        (self.instances / "second.env").write_text("T3_PORT=9000\n")
+        result = self.invoke("list")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertRegex(result.stdout, rb"work\s+port 80\s+engine unavailable")
+        self.assertRegex(result.stdout, rb"second\s+port 9000\s+engine unavailable")
+        self.assertEqual(self.new("spare", "81").returncode, 0)
+        self.assertNotEqual(self.new("conflict", "80").returncode, 0)
 
     def test_refuses_unroutable_names_and_invalid_ports(self):
         for name, port in (("list", "1"), ("new", "2"), ("reviewer", "3"), ("z", "0"), ("z", "65536"),
