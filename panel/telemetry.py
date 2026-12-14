@@ -25,7 +25,8 @@ def memory_mib(text):
 
 
 def record(jobs, snapshot):
-    minute = snapshot.get("diskSampled", snapshot["sampled"]) // 60 * 60
+    sampled = snapshot["sampled"]
+    disk_minute = snapshot.get("diskSampled", sampled) // 60 * 60
     rows = []
     instances = () if snapshot.get("issue") else snapshot["instances"]
     for instance in instances:
@@ -38,20 +39,21 @@ def record(jobs, snapshot):
         except (ValueError, OverflowError):
             continue
         if all(math.isfinite(x) and x >= 0 for x in (cpu, memory)):
-            rows.append((instance["target"], minute, cpu, memory))
+            rows.append((instance["target"], sampled // 60 * 60, cpu, memory))
     with jobs.db() as db:
-        db.execute("DELETE FROM metrics WHERE minute <= ?", (minute - 3600,))
+        db.execute("DELETE FROM metrics WHERE minute <= ?", (disk_minute - 3600,))
         db.executemany("INSERT OR REPLACE INTO metrics VALUES (?,?,?,?)", rows)
-        db.execute("DELETE FROM disk_metrics WHERE minute <= ?", (minute - 3600,))
+        db.execute("DELETE FROM disk_metrics WHERE minute <= ?", (disk_minute - 3600,))
         if snapshot.get("disk") is not None:
-            db.execute("INSERT OR REPLACE INTO disk_metrics VALUES (?,?)", (minute, snapshot["disk"]["percent"]))
+            db.execute("INSERT OR REPLACE INTO disk_metrics VALUES (?,?)", (disk_minute, snapshot["disk"]["percent"]))
 
 
 def history(jobs, now):
     result = {}
     with jobs.db() as db:
         for target, minute, cpu, memory in db.execute(
-                "SELECT target,minute,cpu,memory FROM metrics WHERE minute>? ORDER BY minute", (now - 3600,)):
+                "SELECT target,minute,cpu,memory FROM metrics WHERE minute>? AND minute<=? ORDER BY minute",
+                (now - 3600, now)):
             result.setdefault(target, []).append([minute, round(cpu, 2), round(memory, 2)])
     return result
 
@@ -59,4 +61,4 @@ def history(jobs, now):
 def disk_history(jobs, now):
     with jobs.db() as db:
         return [list(row) for row in db.execute(
-            "SELECT minute,percent FROM disk_metrics WHERE minute>? ORDER BY minute", (now - 3600,))]
+            "SELECT minute,percent FROM disk_metrics WHERE minute>? AND minute<=? ORDER BY minute", (now - 3600, now))]

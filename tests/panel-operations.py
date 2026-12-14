@@ -150,23 +150,29 @@ class Operations(unittest.TestCase):
         panel = server.Panel(jobs)
         instance = {"target": "work", "stats": {"cpu": "10%", "memory": "32MiB / 4GiB"}}
 
-        def sample(now, usage, docker_available=True):
+        def sample(now, usage, docker_available=True, docker_time=None):
             with patch.object(server.time, "time", return_value=now), \
-                    patch.object(stack, "snapshot", return_value={"sampled": now, "instances": [instance]},
+                    patch.object(stack, "snapshot", return_value={"sampled": now if docker_time is None else docker_time,
+                                                                  "instances": [instance]},
                                  side_effect=None if docker_available else stack.OperationError()), \
                     patch.object(telemetry.shutil, "disk_usage", side_effect=[usage]) as read_disk:
                 panel.sample()
                 read_disk.assert_called_once_with(stack.ROOT)
 
-        sample(6000, (1000, 100, 850))
+        sample(6000, (1000, 100, 850), docker_available=False)
+        self.assertIsNone(panel.status["sampled"])
+        self.assertEqual(telemetry.history(jobs, 6000), {})
+        self.assertEqual(telemetry.disk_history(jobs, 6000), [[6000, 10.0]])
         sample(6030, (1000, 250, 700))
         self.assertEqual(panel.status["disk"], {"total": 1000, "used": 250, "free": 700, "percent": 25.0})
-        sample(6060, OSError())
+        sample(6120, OSError(), docker_time=6119)
         self.assertIsNone(panel.status["disk"])
         self.assertNotIn("issue", panel.status)
-        sample(6120, (1000, 900, 50), docker_available=False)
+        sample(6121, (1000, 900, 50), docker_available=False)
         self.assertEqual(telemetry.disk_history(Jobs(self.path), 6120), [[6000, 25.0], [6120, 90.0]])
         self.assertEqual([row[0] for row in telemetry.history(jobs, 6120)["work"]], [6000, 6060])
+        self.assertEqual(telemetry.disk_history(jobs, 6045), [[6000, 25.0]])
+        self.assertEqual([row[0] for row in telemetry.history(jobs, 6045)["work"]], [6000])
         sample(9600, (0, 0, 0), docker_available=False)
         self.assertIsNone(panel.status["disk"])
         self.assertEqual(telemetry.disk_history(jobs, 9600), [[6120, 90.0]])

@@ -93,7 +93,7 @@ with title, provider, run state and request time. It does not read conversation 
 The host limits and validates each activity response. If one instance returns unusable data,
 its task count is shown as unknown and the other instances keep their readings and controls.
 Run states come from T3: a run can still appear active after a crash until T3 records its end.
-The timestamp identifies the last successful host sample.
+The timestamp in the header identifies the last successful Docker sample.
 
 ## Updates
 

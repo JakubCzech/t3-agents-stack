@@ -65,7 +65,7 @@ function card(instance, busy, versions) {
 }
 
 function render(data) {
-  byId("timestamp").textContent = data.sampled ? "Pomiar o " + clock(data.sampled * 1000) : "Brak pomiaru";
+  byId("timestamp").textContent = data.sampled ? "Pomiar Dockera o " + clock(data.sampled * 1000) : "Brak pomiaru Dockera";
   issue(data.issue);
   showPushOption(data.pushKey);
   const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions,
