@@ -39,5 +39,8 @@ container image is a separate operation. [Rollback after a panel update](panel.m
 
 ## Previous release · iPhone Home Screen panel
 
-PR 25 introduced standalone launch and HTTPS. Use a certificate trusted by the phone for the VPN
-IP, install the app from Safari, and sign in once on the Home Screen. [iPhone setup](panel.md#install-on-iphone)
+The untagged main revision of 2026-12-13 introduced standalone launch from the web manifest and direct HTTPS. [PR #25](https://github.com/JakubCzech/t3-agents-stack/pull/25) · [bb1638dd](https://github.com/JakubCzech/t3-agents-stack/commit/bb1638dd9674778878030f2bbad12fc815e01b44)
+
+### Upgrade verification
+
+From Safari on an iPhone connected to the VPN, open the panel over HTTPS using a certificate trusted for the VPN IP. Install it on the Home Screen, check the icon, launch it as a standalone app and sign in. The default HTTP service does not exercise the service-worker path. [iPhone setup](panel.md#install-on-iphone) · [Change history](CHANGELOG.md)

@@ -1,4 +1,4 @@
-# Documentation
+# T3 Agents Stack documentation
 
 | Task | Guide |
 | --- | --- |
@@ -11,6 +11,13 @@
 | See what changed | [Changelog](CHANGELOG.md) |
 | Upgrade an existing deployment and verify it | [Release notes](release-notes.md) |
 
+## Project records
+
+- [Status and verification](STATUS.md)
+- [Code review and regression tests](CODE_REVIEW.md)
+- [Feature roadmap and proposal template](ROADMAP.md)
+- [Recovery after a panel update](../UPDATING.md#after-an-operations-panel-update)
+
 ## Repository layout
 
 | Path | Role |
@@ -20,4 +27,4 @@
 | [rules](../rules/) and [startup script](../bin/start-agents) | Shared agent instructions and links created at container startup |
 | [reviewer](../reviewer/) | Reviewer service definition, default settings and installer |
 | [panel](../panel/) | Host service, SQLite queue and mobile PWA |
-| [tests](../tests/) | Local and CI regression suites |
+| [tests/run.sh](../tests/run.sh) | Local and CI regression suites |

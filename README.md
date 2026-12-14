@@ -8,7 +8,7 @@ runs on the host so you can follow an update while the selected container restar
 ## New instance
 
 From the deployment checkout, choose an unused port on the VPN, create an instance, review its
-settings in `instances/<name>.env` and start it. The host needs Docker Compose v2 and `jq`.
+settings in `instances/<name>.env` and start it. The host needs Docker Compose v2, `jq` and util-linux `flock`.
 
 ```sh
 ./agentctl new work 3774
@@ -59,4 +59,5 @@ The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). [Mounts and instanc
 
 Run `tests/run.sh` before proposing changes. Use the [image update and rollback guide](UPDATING.md)
 for CLI version bumps. The [documentation index](docs/README.md) includes the
-[changelog](docs/CHANGELOG.md) and [release notes](docs/release-notes.md).
+[project status](docs/STATUS.md), [changelog](docs/CHANGELOG.md), [release notes](docs/release-notes.md)
+and [feature roadmap](docs/ROADMAP.md).

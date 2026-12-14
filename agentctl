@@ -12,32 +12,63 @@ cd "$(dirname "$(readlink -f "$0")")"
 
 die() { echo "error: $*" >&2; exit 1; }
 
+# Read a literal published port without sourcing the rest of the instance settings.
+instance_port() {
+  awk '
+    /^[[:space:]]*(export[[:space:]]+)?T3_PORT[[:space:]]*=/ {
+      sub(/^[^=]*=[[:space:]]*/, "")
+      sub(/[[:space:]]+#.*$/, "")
+      sub(/[[:space:]]+$/, "")
+      port = ""
+      if ($0 ~ /^([0-9]+|"[0-9]+"|\047[0-9]+\047)$/) {
+        gsub(/["\047]/, "")
+        sub(/^0+/, "")
+        port = length($0) ? $0 : "0"
+      }
+    }
+    END { print port }
+  ' "$1"
+}
+
 case "${1:-}" in
   ""|-h|--help) sed -n "2,10p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
   list)
+    rc=0
     for f in instances/*.env; do
       [ -e "$f" ] || continue
       n=$(basename "$f" .env)
-      p=$(grep -E "^T3_PORT=" "$f" | cut -d= -f2)
-      s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}")
-      printf "%-12s port %-6s %s\n" "$n" "$p" "${s:-not created}"
+      p=$(instance_port "$f")
+      s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
+      printf "%-12s port %-6s %s\n" "$n" "${p:-unknown}" "${s:-not created}"
     done
     if [ -f reviewer/reviewer.env ]; then
-      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}")
+      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
       printf "%-12s %-11s %s\n" "reviewer" "" "${s:-not created}"
     fi
-    exit 0 ;;
+    exit "$rc" ;;
   new)
     name=${2:-}; port=${3:-}
     [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "name must match [a-z0-9-]"
-    [ "$name" != reviewer ] || die "\"reviewer\" is reserved for the pr-review container"
-    [[ "$port" =~ ^[0-9]+$ ]] || die "port required"
-    [ -e "instances/$name.env" ] && die "instances/$name.env already exists"
-    grep -l "^T3_PORT=$port\$" instances/*.env 2>/dev/null && die "port $port already used"
+    case "$name" in reviewer|list|new) die "$name is a reserved name" ;; esac
+    [[ "$port" =~ ^0*([1-9][0-9]{0,4})$ ]] || die "port must be between 1 and 65535"
+    port=${BASH_REMATCH[1]}
+    (( port <= 65535 )) || die "port must be between 1 and 65535"
+    # Serialize name and port reservation across independent agentctl processes on the host.
+    exec 9<instances
+    flock -x 9
+    if [[ -e "instances/$name.env" || -L "instances/$name.env" ]]; then die "instances/$name.env already exists"; fi
+    for existing in instances/*.env; do
+      [ -e "$existing" ] || continue
+      configured=$(instance_port "$existing") || die "cannot read instance settings: $existing"
+      if [[ "$configured" == "$port" ]]; then die "port $port already used"; fi
+    done
+    staged=$(mktemp instances/.new-instance.XXXXXX)
+    trap 'rm -f -- "$staged"' EXIT
     sed -e "s/^INSTANCE=.*/INSTANCE=$name/" -e "s/^T3_PORT=.*/T3_PORT=$port/" \
         -e "s#^PROJECTS_DIR=.*#PROJECTS_DIR=/home/dev/projects/$name#" \
-        -e "/^# Copy to/d" instances/example.env.template > "instances/$name.env"
+        -e "/^# Copy to/d" instances/example.env.template > "$staged"
     mkdir -p "/home/dev/projects/$name"
+    ln -T -- "$staged" "instances/$name.env" || die "cannot publish instances/$name.env"
     echo "created instances/$name.env"
     echo "next: sudo ufw allow in on wg0 to any port $port proto tcp comment \"T3 $name via VPN\""
     echo "      ./agentctl $name up -d"
@@ -79,7 +110,7 @@ case "${1:-}" in
     # T3 names the address it listens on inside the container, which no client can reach: print the
     # published one (BIND_IP:T3_PORT) instead, and leave out its QR code, which encodes the inner address.
     bind=$(grep -E "^BIND_IP=" "$env" | cut -d= -f2-)
-    port=$(grep -E "^T3_PORT=" "$env" | cut -d= -f2-)
+    port=$(instance_port "$env")
     if [ -z "$bind" ] || [ -z "$port" ]; then
         die "BIND_IP and T3_PORT must be set in $env"
     fi

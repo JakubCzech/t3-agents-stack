@@ -35,7 +35,7 @@ TCP 8780 only on the VPN interface in the host firewall (e.g. `ufw allow in on w
 The phone must use the exact IP and port selected in the unit. HTTP Basic authentication here relies
 on the WireGuard tunnel for transport encryption. For local testing, use `--bind 127.0.0.1`.
 
-To enable **Otwórz pr-review**, set `DASHBOARD_BIND=10.8.0.1` in the host's
+To enable **Open pr-review** (`Otwórz pr-review`), set `DASHBOARD_BIND=10.8.0.1` in the host's
 `reviewer/reviewer.env`, apply it with `./agentctl reviewer up -d`, and restrict the published reviewer
 port to VPN peers as described in the [reviewer setup](reviewer.md).
 The panel resolves the published port and asks the running reviewer for its usual signed-in URL
@@ -84,9 +84,9 @@ The timestamp identifies the last successful host sample.
 
 ## Updates
 
-Select **Aktualizuj**, check the target in the confirmation and press **Zleć aktualizację**.
+Select **Update** (`Aktualizuj`), check the target in the confirmation dialog, and select **Queue update** (`Zleć aktualizację`).
 The host keeps the queue and the last results in `~/.local/state/agents-panel/jobs.sqlite`.
-The phone can disconnect after a job is accepted. One update at a time is allowed across the stack.
+The phone can disconnect after a job is accepted. If the panel receives no response within 12 seconds, retry in the open confirmation dialog to keep the same job ID. One update at a time is allowed across the stack.
 The panel resumes queued work after a service restart and marks a previously running job as
 interrupted. Check the target before submitting it again.
 
@@ -110,7 +110,7 @@ release or password, restart `agents-panel` after the current update finishes.
 
 ## Waiting for T3 tasks
 
-In the update confirmation, select **Aktualizuj po zakończeniu zadań**. The host keeps this request
+In the update confirmation, select **Update after tasks finish** (`Aktualizuj po zakończeniu zadań`). The host keeps this request
 after the phone disconnects. It checks active runs before starting and reads the selected container
 again immediately before recreation. Active runs, a missing instance or unavailable activity data
 keep the request in the queue. If work starts during the build, the panel returns the same request
@@ -118,7 +118,7 @@ to the queue. At that point the checkout and shared image tag already contain th
 Other running containers keep their images until recreated. Once the instance is idle again,
 the worker fetches main and runs the build with `--pull` again.
 
-Select **Anuluj oczekiwanie** while the request is queued. Cancelling after a build leaves its
+Select **Cancel waiting** (`Anuluj oczekiwanie`) while the request is queued. Cancelling after a build leaves its
 checkout and shared image tag in place and releases the update slot. A running build or recreation cannot
 be cancelled from the panel. One waiting request reserves the stack's single update slot. There
 is a small interval between the final check and Compose recreation in which T3 can accept new work.
@@ -145,7 +145,7 @@ those retained readings. Gaps mean no measurement was available.
 
 ## Failed updates
 
-Open the job under **Ostatnie aktualizacje**. Its last stage identifies whether fetching, building,
+Open the job under **Recent updates** (`Ostatnie aktualizacje`). Its last stage identifies whether fetching, building,
 recreating or checking HTTP failed. Where the original container ID was available, the panel
 inspects the target again and probes HTTP. It reports whether the original or replacement container
 responds, is stopped, or could not be verified. This is a point-in-time check. Raw logs remain on
@@ -158,8 +158,7 @@ before every build. Even a failed build refreshes this tag, so it identifies the
 when that attempt began. If diagnostics confirm that the original container still serves HTTP,
 it is already running that image. To recreate an instance from the saved image, first restore
 any required matching Compose or mounted configuration from the saved deployment revision.
-Use the per-instance rollback tag and the configured image name (default `agents:latest`).
-For an instance named `work` using the default image, run:
+For recovery of a single instance, use the [one-time per-instance image override](../UPDATING.md#after-an-operations-panel-update). To also restore the shared image tag for future recreations, use the following commands for an instance named `work` with the default image name:
 
 ```sh
 docker image tag arendai-rollback/agents-work:previous agents:latest
@@ -192,8 +191,7 @@ ExecStart=%h/.local/share/agents-panel-venv/bin/python %h/agents/panel/server.py
 ```
 
 Reload the user units, then restart the panel between updates. On iOS 16.4 or newer, open the
-installed Home Screen app, tap **Włącz powiadomienia** and allow notifications. Use **Wyłącz
-powiadomienia** on that device to unsubscribe. Allow outbound HTTPS to the browser's push service
+installed Home Screen app, tap **Enable notifications** (`Włącz powiadomienia`) and allow notifications. Use **Disable notifications** (`Wyłącz powiadomienia`) on that device to unsubscribe. Allow outbound HTTPS to the browser's push service
 (`*.push.apple.com` for iPhone). The panel and Docker stay on the VPN. [WebKit's iOS Web Push guide](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
 Subscribed devices receive the outcome of stack updates. The encrypted message contains the job ID
