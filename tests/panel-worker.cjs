@@ -7,7 +7,9 @@ const {test} = require("node:test");
 const vm = require("node:vm");
 
 const origin = "https://10.8.0.1:8780";
-const script = readFileSync(path.join(__dirname, "../panel/sw.js"), "utf8");
+const panelName = 'Łódź & "QA" <test>';
+const script = readFileSync(path.join(__dirname, "../panel/sw.js"), "utf8")
+  .replace('"{{PANEL_NAME}}"', () => JSON.stringify(panelName));
 
 function worker(fetch, abortSignal = AbortSignal) {
   const handlers = {};
@@ -40,7 +42,9 @@ test("a stalled or disconnected launch shows the retry page", async () => {
   for (const response of await Promise.all([stalled, disconnected])) {
     assert.equal(response.status, 503);
     assert.equal(response.headers.get("cache-control"), "no-store");
-    assert.match(await response.text(), /href="\/"/);
+    const body = await response.text();
+    assert.match(body, /href="\/"/);
+    assert.ok(body.includes('Łódź &amp; "QA" &lt;test> · Brak połączenia'));
   }
 });
 
@@ -106,13 +110,14 @@ test("a disconnect after the HTML headers still gives the user a retry link", as
 
 test("push reports the result and opens only the matching local job", async () => {
   const handlers = {}, id = "a".repeat(32);
-  let notification, opened, pending;
+  let title, notification, opened, pending;
   const self = {location: {origin}, addEventListener(name, fn) { handlers[name] = fn; },
-    registration: {async showNotification(title, options) { notification = options; }},
+    registration: {async showNotification(name, options) { title = name; notification = options; }},
     clients: {async matchAll() { return []; }, async openWindow(url) { opened = url; }}};
   vm.runInNewContext(script, {self, URL});
   handlers.push({data: {json: () => ({id, state: "failed"})}, waitUntil(p) { pending = p; }});
   await pending;
+  assert.equal(title, panelName);
   assert.equal(notification.body, "Aktualizacja nie powiodła się");
   for (const [value, expected] of [[id, origin + "/?job=" + id], ["https://example.test", origin + "/"]]) {
     handlers.notificationclick({notification: {close() {}, data: {id: value}}, waitUntil(p) { pending = p; }});

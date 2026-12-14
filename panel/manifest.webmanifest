@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "Arendai · Panel agentów",
-  "short_name": "Arendai",
+  "name": "{{PANEL_NAME}} · Panel agentów",
+  "short_name": "{{PANEL_NAME}}",
   "lang": "pl",
   "start_url": "/",
   "scope": "/",

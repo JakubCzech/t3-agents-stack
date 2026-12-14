@@ -1,4 +1,4 @@
-# Arendai agent stack
+# T3 agent stack
 
 Run T3 Code, Claude Code, Codex, Grok, Copilot CLI and Antigravity in separate per-instance
 Docker environments on an amd64 host. Each instance has its own home volume, project directory,

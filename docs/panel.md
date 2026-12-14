@@ -1,7 +1,19 @@
-# Arendai operations panel
+# T3 operations panel
 
 Open `http://10.8.0.1:8780` on a phone connected to WireGuard and sign in as `admin`.
 The panel runs on the Docker host and stays available while an agent container restarts.
+
+The panel reads the VPS hostname at startup. It uses that name for the header, iPhone Home
+Screen label, sign-in and offline pages, and push notifications. To give this deployment a
+different display name, run `systemctl --user edit agents-panel` and add a service override:
+
+```ini
+[Service]
+Environment="AGENTS_PANEL_NAME=Production EU"
+```
+
+Restart the panel between updates with `systemctl --user restart agents-panel`. An empty
+`AGENTS_PANEL_NAME` selects the hostname. Choose a name suitable for the public install manifest.
 
 ## Set up the host
 
@@ -22,7 +34,7 @@ cd ~/agents
 git switch main
 git pull --ff-only
 install -d -m 700 ~/.config/agents-panel ~/.config/systemd/user
-(umask 077; systemd-ask-password 'Arendai panel password' > ~/.config/agents-panel/password)
+(umask 077; systemd-ask-password 'Agents panel password' > ~/.config/agents-panel/password)
 install -m 644 panel/agents-panel.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now agents-panel
@@ -43,7 +55,7 @@ only when an authenticated operator opens it. The URL is never stored in the job
 
 ## Install on iPhone
 
-The panel opens from the Home Screen in its own window, with an Arendai icon and space for the
+The panel opens from the Home Screen in its own window, with a launcher icon and space for the
 Dynamic Island and the home indicator. For the offline launch screen, serve it over HTTPS.
 Safari requires a secure origin to run the service worker, even over WireGuard.
 
@@ -61,9 +73,10 @@ Safari requires a secure origin to run the service worker, even over WireGuard.
    ExecStart=/usr/bin/python3 %h/agents/panel/server.py --bind 10.8.0.1 --port 8780 --password-file %h/.config/agents-panel/password --tls %h/.config/agents-panel/tls.crt %h/.config/agents-panel/tls.key
    ```
 
-3. Join the Arendai VPN on the iPhone and open `https://10.8.0.1:8780` in Safari. Sign in, open
+3. Join the deployment VPN on the iPhone and open `https://10.8.0.1:8780` in Safari. Sign in, open
    **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**.
-   Launch **Arendai** once while connected. The Home Screen app may ask for the panel login again.
+   Launch the app under its environment name once while connected. If an existing shortcut retains
+   an earlier label, add it again from Safari. The Home Screen app may ask for the panel login again.
    [Apple's iPhone guide](https://support.apple.com/guide/iphone/iphea86e5236/ios)
 
 After the first successful service worker registration, a failed connection or eight seconds

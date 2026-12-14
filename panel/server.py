@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Arendai operations panel. Run on the Docker host with the deployment account."""
+"""Agents operations panel. Run on the Docker host with the deployment account."""
 
 import argparse
 import base64
@@ -7,12 +7,14 @@ import binascii
 import fcntl
 import hashlib
 import hmac
+import html
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import sqlite3
 import ssl
 import stat
@@ -39,6 +41,27 @@ ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.css": ("text/css; charset=utf-8", "app.css"),
           "/operations.js": ("text/javascript; charset=utf-8", "operations.js"),
           "/app.js": ("text/javascript; charset=utf-8", "app.js")}
+
+
+def environment_name():
+    alias = os.environ.get("AGENTS_PANEL_NAME", "").strip()
+    name = alias or socket.gethostname() or "T3"
+    if not name.isprintable():
+        raise ValueError("the panel name must contain only printable characters")
+    return name
+
+
+def configure_display(server, name):
+    server.name_html = html.escape(name)
+    # The marker in the manifest and worker occurs inside double-quoted string literals.
+    quoted_text = json.dumps(name)[1:-1].encode("ascii")
+    replacements = {"/": server.name_html.encode(), "/manifest.webmanifest": quoted_text, "/sw.js": quoted_text}
+    server.assets = {}
+    for url, (mime, filename) in ASSETS.items():
+        data = Path(__file__).with_name(filename).read_bytes()
+        if url in replacements:
+            data = data.replace(b"{{PANEL_NAME}}", replacements[url])
+        server.assets[url] = mime, data
 
 
 class Panel:
@@ -176,13 +199,13 @@ class Handler(BaseHTTPRequestHandler):
         if method.lower() == "basic" and hmac.compare_digest(
                 hashlib.sha256(credentials).digest(), self.server.digest):
             return True
-        challenge = [("WWW-Authenticate", 'Basic realm="Arendai", charset="UTF-8"')]
+        challenge = [("WWW-Authenticate", 'Basic realm="T3 agents", charset="UTF-8"')]
         launch = JOB_LAUNCH.fullmatch(self.path)
         if self.command == "GET" and (self.path in ("/", "/?signin") or launch):
             retry = "/?signin" + ("&amp;job=" + launch[1] if launch else "")
             body = f"""<!doctype html><html lang="pl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
-<title>Arendai · Logowanie</title><main><h1>Zaloguj się do panelu</h1>
+<title>{self.server.name_html} · Logowanie</title><main><h1>Zaloguj się do panelu {self.server.name_html}</h1>
 <p><a href="{retry}">Zaloguj ponownie</a></p></main></html>"""
             self.reply(401, body.encode(), "text/html; charset=utf-8", challenge)
         else:
@@ -303,6 +326,10 @@ def main():
                         help="enable encrypted update notifications (requires HTTPS and pywebpush)")
     parser.add_argument("--state-dir", type=Path, default=Path.home() / ".local/state/agents-panel")
     args = parser.parse_args()
+    try:
+        name = environment_name()
+    except (OSError, ValueError) as exc:
+        parser.error(f"cannot determine panel name: {exc}")
     addr = ipaddress.IPv4Address(args.bind)
     allowed = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
     if not any(addr in ipaddress.ip_network(net) for net in allowed) or not 1 <= args.port <= 65535:
@@ -322,8 +349,7 @@ def main():
         except OSError as exc:
             parser.error(f"cannot configure panel TLS: {exc}")
         server.digest = hashlib.sha256(b"admin:" + password).digest()
-        server.assets = {url: (mime, Path(__file__).with_name(name).read_bytes())
-                         for url, (mime, name) in ASSETS.items()}
+        configure_display(server, name)
         notifier = None
         if args.web_push:
             if not args.tls:
