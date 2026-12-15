@@ -91,7 +91,7 @@ check "status does not run a review" \
   '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an approved push of HEAD runs pr-review and then git" \
-  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "0123456789abcdef0123456789abcdef01234567:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -F -q "0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
 REVIEW_CODE=1
@@ -159,7 +159,7 @@ check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
 reset
 check "a signed push of the current branch is classified" \
-  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "0123456789abcdef0123456789abcdef01234567:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -F -q "0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >"$work/head"
 export GIT_STUB_HEAD_FILE=$work/head GIT_STUB_ADVANCE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -195,6 +195,10 @@ mkdir -p "$map/src"
 /usr/bin/git -C "$map/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m a
 /usr/bin/git -C "$map/src" remote add origin "$map/dst"
 /usr/bin/git -C "$map/src" config remote.origin.push 'refs/heads/feature:refs/heads/main'
+reset
+check "push -u records the upstream of the reviewed commit" \
+  '(cd "$map/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -u origin HEAD) &&
+   [ "$(/usr/bin/git -C "$map/src" rev-parse --abbrev-ref --symbolic-full-name "@{upstream}")" = "origin/feature" ]'
 reset
 check "a configured push refspec cannot retarget the branch" \
   '(cd "$map/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&

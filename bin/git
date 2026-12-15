@@ -18,6 +18,22 @@ if [[ $real -ef "$0" ]]; then
   exit 1
 fi
 
+# A SHA source does not set upstream. Record it ourselves when -u was asked for.
+finish_push() {
+  if [[ $set_upstream -eq 0 ]]; then
+    exec "$real" "${args[@]}"
+  fi
+  set +e
+  "$real" "${args[@]}"
+  local status=$?
+  set -e
+  if [[ $status -eq 0 ]]; then
+    "$real" "${globals[@]}" config "branch.${branch}.remote" "$remote"
+    "$real" "${globals[@]}" config "branch.${branch}.merge" "refs/heads/${branch}"
+  fi
+  exit "$status"
+}
+
 args=("$@")
 globals=()
 i=0
@@ -67,6 +83,7 @@ push_args=("${args[@]:$((i + 1))}")
 positionals=()
 dry=0
 blocked=""
+set_upstream=0
 spec_at=-1
 positional_count=0
 k=0
@@ -83,7 +100,10 @@ while [[ $k -lt ${#push_args[@]} ]]; do
     --all|--mirror|--tags|--follow-tags|--prune|--delete|-d)
       blocked=$opt
       ;;
-    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+    --set-upstream|-u)
+      set_upstream=1
+      ;;
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
       ;;
     --force-with-lease=*|--recurse-submodules=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
       ;;
@@ -196,7 +216,8 @@ reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
   exit 1
 }
 # The source is this commit. A branch name can move onto another commit while HEAD stays here.
-args[spec_at]="${reviewed}:refs/heads/${branch}"
+# ^{commit} keeps git from treating the SHA as a ref name.
+args[spec_at]="${reviewed}^{commit}:refs/heads/${branch}"
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
@@ -207,7 +228,7 @@ if [[ -e $override && ! -L $override ]] && mv -- "$override" "$claim" 2>/dev/nul
   if [[ -f $claim && ! -L $claim && $actual == "$remote $branch" && -z $rest ]]; then
     rm -f -- "$claim"
     echo "git-push-wrapper: one operator push of $remote $branch" >&2
-    exec "$real" "${args[@]}"
+    finish_push
   fi
   mv -- "$claim" "$override" 2>/dev/null || rm -f -- "$claim"
 fi
@@ -233,4 +254,4 @@ if [[ $review_status -ne 0 || $verdict != "VERDICT: APPROVE" ]]; then
 fi
 rm -f "$review_log"
 trap - EXIT
-exec "$real" "${args[@]}"
+finish_push
