@@ -285,6 +285,27 @@ check "a nested branch ref is not updated when -- is after the remote" \
    grep -q "would update" "$work/err" &&
    [ "$(/usr/bin/git -C "$aliasrepo/dst" rev-parse refs/heads/refs/heads/feature)" = "$alias_a" ]'
 reset
+hookrepo=$(mktemp -d)
+/usr/bin/git -C "$hookrepo" init -q --bare dst
+mkdir -p "$hookrepo/src"
+/usr/bin/git -C "$hookrepo/src" init -q -b feature
+/usr/bin/git -C "$hookrepo/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+/usr/bin/git -C "$hookrepo/src" remote add origin "$hookrepo/dst"
+mkdir -p "$hookrepo/src/.git/hooks"
+cat >"$hookrepo/src/.git/hooks/pre-push" <<EOF
+#!/bin/bash
+while read -r local_ref local_sha remote_ref remote_sha; do
+  printf '%s\n' "\$remote_ref" >> '$hookrepo/seen'
+  exit 1
+done
+exit 0
+EOF
+chmod +x "$hookrepo/src/.git/hooks/pre-push"
+reset
+check "a project pre-push hook still sees the push record" \
+  '! (cd "$hookrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   [ "$(cat "$hookrepo/seen")" = "refs/heads/feature" ] &&
+   ! /usr/bin/git -C "$hookrepo/dst" show-ref --verify --quiet refs/heads/feature'
 check "no-verify does not skip the destination check" \
   '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --no-verify origin feature) 2>"$work/err" &&
    grep -q "would update" "$work/err" &&
@@ -386,7 +407,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$conn" "$spoof" "$race"
+rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$hookrepo" "$conn" "$spoof" "$race"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

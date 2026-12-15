@@ -40,16 +40,17 @@ finish_push() {
 #!/bin/bash
 set -euo pipefail
 expected=${GIT_PUSH_WRAPPER_EXPECT_REF:?}
-input=$(cat)
-while IFS=' ' read -r _local_ref _local_sha remote_ref _remote_sha; do
+input=${GIT_PUSH_WRAPPER_HOOK_INPUT:?}
+cat >"$input"
+while IFS=' ' read -r _local_ref _local_sha remote_ref _remote_sha || [[ -n ${remote_ref:-} ]]; do
   [[ -n ${remote_ref:-} ]] || continue
   if [[ $remote_ref != "$expected" ]]; then
     echo "git-push-wrapper: this push would update ${remote_ref}, not ${expected}. Not pushing." >&2
     exit 1
   fi
-done <<< "$input"
+done <"$input"
 if [[ ${GIT_PUSH_WRAPPER_RUN_USER_HOOK:-} == 1 && -n ${GIT_PUSH_WRAPPER_ORIG_HOOK:-} && -x ${GIT_PUSH_WRAPPER_ORIG_HOOK} ]]; then
-  printf '%s' "$input" | "${GIT_PUSH_WRAPPER_ORIG_HOOK}" "$@"
+  "${GIT_PUSH_WRAPPER_ORIG_HOOK}" "$@" <"$input"
 fi
 EOF
   chmod +x "${hookdir}/pre-push"
@@ -85,6 +86,7 @@ EOF
     esac
   done
   export GIT_PUSH_WRAPPER_EXPECT_REF=$branch_ref
+  export GIT_PUSH_WRAPPER_HOOK_INPUT=${hookdir}/input
   export GIT_PUSH_WRAPPER_RUN_USER_HOOK=$run_user_hook
   export GIT_PUSH_WRAPPER_ORIG_HOOK=$orig_hook
   set +e
