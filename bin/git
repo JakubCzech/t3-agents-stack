@@ -247,6 +247,13 @@ if [[ $current != "$reviewed" ]]; then
   echo "git-push-wrapper: HEAD changed during pr-review. Not pushing." >&2
   exit 1
 fi
+# pr-review pins HEAD when it starts. That can differ from the SHA read above if HEAD moved
+# and came back. The verdict names the commit it actually reviewed.
+reported=$(grep -E ', commit [0-9a-f]{12},' "$review_log" | tail -n 1 | sed -n 's/.*, commit \([0-9a-f]\{12\}\),.*/\1/p')
+if [[ ${#reviewed} -lt 12 || $reported != "${reviewed:0:12}" ]]; then
+  echo "git-push-wrapper: pr-review did not review ${reviewed}. Not pushing." >&2
+  exit 1
+fi
 verdict=$(grep -E '^VERDICT: ' "$review_log" | tail -n 1 || true)
 if [[ $review_status -ne 0 || $verdict != "VERDICT: APPROVE" ]]; then
   echo "git-push-wrapper: pr-review did not approve HEAD (exit $review_status). Not pushing." >&2

@@ -61,6 +61,15 @@ cat >"$work/bin/pr-review" <<'EOF'
 #!/bin/bash
 printf 'review\n' >> "${REVIEW_LOG:?}"
 printf 'context %s\n' "${GIT_WORK_TREE:-}" >> "${REVIEW_LOG:?}"
+report_sha=0123456789abcdef0123456789abcdef01234567
+if [[ -n ${GIT_STUB_REPORT_SHA:-} ]]; then
+  report_sha=$GIT_STUB_REPORT_SHA
+elif [[ -f ${GIT_STUB_HEAD_FILE:-} ]]; then
+  report_sha=$(head -n 1 "$GIT_STUB_HEAD_FILE")
+elif sha=$(/usr/bin/git rev-parse --verify HEAD 2>/dev/null); then
+  report_sha=$sha
+fi
+printf 'Recenzja stub względem origin/main, commit %s, iteracja 1, tryb pełny\n' "${report_sha:0:12}"
 if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
   printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
 fi
@@ -83,7 +92,7 @@ reset() {
   REVIEW_BODY=$'report\nVERDICT: APPROVE'
   REVIEW_CODE=0
   rm -f "$HOME/.config/agents/push-once"
-  unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH
+  unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH GIT_STUB_REPORT_SHA
 }
 
 reset
@@ -212,6 +221,11 @@ mkdir -p "$race/src"
 original=$(/usr/bin/git -C "$race/src" rev-parse HEAD)
 export original
 /usr/bin/git -C "$race/src" remote add origin "$race/dst"
+reset
+check "a review of another commit does not push" \
+  '! (cd "$race/src" && GIT_STUB_REPORT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) 2>"$work/err" &&
+   grep -q "did not review" "$work/err" &&
+   ! /usr/bin/git -C "$race/dst" show-ref --verify --quiet refs/heads/feature'
 reset
 export GIT_STUB_MOVE_BRANCH=1
 check "a branch moved during review does not push the new commit" \
