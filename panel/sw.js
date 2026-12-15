@@ -41,10 +41,13 @@ self.addEventListener("push", event => {
   try { payload = event.data?.json() || {}; } catch { /* Show a generic notification. */ }
   const id = /^[a-f0-9]{32}$/.test(payload.id) ? payload.id : "";
   const result = {success: "Aktualizacja zakończona", failed: "Aktualizacja nie powiodła się",
-    interrupted: "Aktualizacja przerwana"};
+    interrupted: "Aktualizacja przerwana", disk: "Dysk VPS przekroczył próg"};
+  const disk = payload.state === "disk";
+  const percent = Number(payload.percent);
+  const shown = Number.isInteger(percent) ? String(percent) : String(percent).replace(".", ",");
   event.waitUntil(self.registration.showNotification(panelName, {
-    body: result[payload.state] || "Nowy wynik aktualizacji", icon: "/icon-192.png",
-    tag: "update-" + id, data: {id}
+    body: disk && Number.isFinite(percent) ? "Zajęte " + shown + "% dysku VPS" : (result[payload.state] || "Nowy wynik aktualizacji"),
+    icon: "/icon-192.png", tag: disk ? "disk-alert" : "update-" + id, data: disk ? {} : {id}
   }));
 });
 

@@ -66,3 +66,19 @@ test("after a lost update response retry sends the same job id", async () => {
   assert.equal(submissions.length, 2);
   assert.deepEqual(submissions[0], submissions[1]);
 });
+
+test("rollback submits the saved-image mode", async () => {
+  const submissions = [];
+  const app = load(async (url, options) => {
+    if (url === "/api/status") return {ok: false, json: async () => ({})};
+    submissions.push(JSON.parse(options.body));
+    return {ok: true, status: 202};
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  vm.runInContext('openRollback("demo")', app.context);
+  assert.equal(app.element("idle-option").hidden, true);
+  assert.equal(app.element("submit").textContent, "Przywróć obraz");
+  await app.element("submit").click();
+  assert.equal(submissions[0].mode, "rollback");
+  assert.equal(submissions[0].target, "demo");
+});

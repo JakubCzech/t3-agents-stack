@@ -78,6 +78,10 @@ function renderDisk(data) {
   } else {
     usage.textContent = "Bieżący pomiar dysku jest niedostępny.";
   }
+  if (data.diskAlert?.threshold) {
+    usage.textContent += " · Próg: " + data.diskAlert.threshold + "%";
+    if (data.diskAlert.above) usage.textContent += " · próg przekroczony";
+  }
   const chart = byId("disk-chart");
   chart.replaceChildren(data.diskHistory?.length
     ? metricChart(data.diskHistory, data.diskSampled, "Zajętość dysku", "%", "#e7b778", 100)

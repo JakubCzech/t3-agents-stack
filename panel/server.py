@@ -43,6 +43,15 @@ ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.js": ("text/javascript; charset=utf-8", "app.js")}
 
 
+def disk_alert_threshold():
+    raw = os.environ.get("AGENTS_DISK_ALERT", "90").strip().lower()
+    if raw in {"", "0", "off"}:
+        return None
+    if not re.fullmatch(r"[1-9][0-9]?", raw):
+        raise ValueError("AGENTS_DISK_ALERT must be an integer from 1 to 99, or 0 to disable")
+    return int(raw)
+
+
 def environment_name():
     alias = os.environ.get("AGENTS_PANEL_NAME", "").strip()
     name = alias or socket.gethostname() or "T3"
@@ -65,9 +74,10 @@ def configure_display(server, name):
 
 
 class Panel:
-    def __init__(self, jobs, notifier=None):
+    def __init__(self, jobs, notifier=None, disk_alert=90):
         self.jobs = jobs
         self.notifier = notifier
+        self.disk_alert = disk_alert
         self.versions = {}
         self.refresh_versions = threading.Event()
         self.status = {"instances": [], "sampled": None, "issue": "Pobieranie danych z hosta…"}
@@ -78,11 +88,15 @@ class Panel:
             status = stack.snapshot()
         except (stack.OperationError, OSError, ValueError):
             status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
-        self.status = {**status, "disk": telemetry.host_disk(stack.ROOT), "diskSampled": int(time.time())}
+        disk = telemetry.host_disk(stack.ROOT)
+        self.status = {**status, "disk": disk, "diskSampled": int(time.time())}
+        above = False
         try:
             telemetry.record(self.jobs, self.status)
+            above = telemetry.note_disk(self.jobs, disk, self.disk_alert)
         except sqlite3.Error:
             pass  # The live readings remain useful if the history store is busy.
+        self.status["diskAlert"] = {"threshold": self.disk_alert, "above": bool(above)}
 
     def observe(self):
         while not self.stop.is_set():
@@ -129,8 +143,12 @@ class Panel:
                 except sqlite3.Error:
                     print("Could not save update progress.", file=sys.stderr, flush=True)
 
+            success = "Usługa odpowiada po aktualizacji."
             try:
-                if job["mode"] == "idle":
+                if job["mode"] == "rollback":
+                    stack.rollback(job["target"], record_stage)
+                    success = "Instancja działa na poprzednim obrazie. Wspólny tag obrazu nie został zmieniony."
+                elif job["mode"] == "idle":
                     stack.update(job["target"], record_stage, idle=True)
                 else:
                     stack.update(job["target"], record_stage)
@@ -141,7 +159,7 @@ class Panel:
             except Exception:
                 state, message = "failed", "Nieoczekiwany błąd aktualizacji."
             else:
-                state, message = "success", "Usługa odpowiada po aktualizacji."
+                state, message = "success", success
             # Retry persisting the result, never the deployment itself.
             while True:
                 try:
@@ -294,7 +312,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 target, mode = body["target"], body.get("mode", "now")
                 if (not isinstance(target, str) or target not in stack.inventory()
-                        or mode not in ("now", "idle") or (target == "reviewer" and mode == "idle")):
+                        or mode not in ("now", "idle", "rollback") or (target == "reviewer" and mode != "now")):
                     raise ValueError
                 panel.jobs.enqueue(job_id, target, mode)
         except (ValueError, UnicodeError):
@@ -332,8 +350,9 @@ def main():
     args = parser.parse_args()
     try:
         name = environment_name()
+        disk_alert = disk_alert_threshold()
     except (OSError, ValueError) as exc:
-        parser.error(f"cannot determine panel name: {exc}")
+        parser.error(f"cannot configure the panel: {exc}")
     addr = ipaddress.IPv4Address(args.bind)
     allowed = ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8")
     if not any(addr in ipaddress.ip_network(net) for net in allowed) or not 1 <= args.port <= 65535:
@@ -362,7 +381,7 @@ def main():
                 notifier = push.Push(*args.web_push)
             except Exception:
                 parser.error("cannot configure Web Push: check dependencies, VAPID key and contact")
-        server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"), notifier)
+        server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"), notifier, disk_alert)
         if notifier:
             threading.Thread(target=notifier.run, args=(server.panel.jobs, server.panel.stop), daemon=True).start()
         for task in (server.panel.observe, server.panel.observe_versions, server.panel.work):

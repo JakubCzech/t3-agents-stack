@@ -3,6 +3,7 @@
 import base64
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -249,6 +250,104 @@ class Operations(unittest.TestCase):
         with jobs.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0], 0)
         self.assertFalse(sender.deliver(jobs))
+
+    def test_disk_alert_notifies_once_each_time_usage_crosses_the_threshold(self):
+        jobs = Jobs(self.path)
+        panel = server.Panel(jobs, disk_alert=80)
+        endpoint = "https://web.push.apple.com/example"
+        def encoded(data):
+            return base64.urlsafe_b64encode(data).decode().rstrip("=")
+        sub = push.subscription({"endpoint": endpoint, "keys": {"auth": encoded(bytes(16)),
+                                "p256dh": encoded(b"\x04" + bytes(64))}})
+        with jobs.db() as db:
+            db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
+
+        def sample(percent):
+            used = int(percent * 10)
+            with patch.object(server.time, "time", return_value=7000), \
+                    patch.object(stack, "snapshot", return_value={"sampled": 7000, "instances": []}), \
+                    patch.object(telemetry.shutil, "disk_usage", return_value=(1000, used, 1000 - used)):
+                panel.sample()
+
+        sample(10)
+        self.assertEqual(panel.status["diskAlert"], {"threshold": 80, "above": False})
+        sample(80)
+        sample(95)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+        sample(50)
+        self.assertFalse(panel.status["diskAlert"]["above"])
+        sample(81)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+            percent = db.execute("SELECT percent FROM notices").fetchone()[0]
+        self.assertEqual(percent, 81.0)
+        sender = object.__new__(push.Push)
+        sender.vapid = sender.contact = sender.session = None
+        sender.send = Mock()
+        self.assertTrue(sender.deliver(jobs))
+        self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["state"], "disk")
+        self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["percent"], 81.0)
+        quiet = server.Panel(Jobs(self.path), disk_alert=None)
+        with patch.object(stack, "snapshot", return_value={"sampled": 8000, "instances": []}), \
+                patch.object(telemetry.shutil, "disk_usage", return_value=(1000, 990, 10)):
+            quiet.sample()
+        self.assertFalse(quiet.status["diskAlert"]["above"])
+
+    def test_rollback_recreates_the_saved_image_without_building(self):
+        calls = []
+
+        def command(*args, **kwargs):
+            calls.append((args, kwargs.get("env")))
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "oldid"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=command):
+            stack.rollback("work", lambda _stage: None)
+        self.assertEqual(calls[0][0][:3], ("docker", "image", "inspect"))
+        update = next(item for item in calls if item[0][:3] == ("./agentctl", "work", "up"))
+        self.assertEqual(update[1]["IMAGE"], "arendai-rollback/agents-work:previous")
+        self.assertIn("--no-build", update[0])
+        self.assertNotIn("--pull always", " ".join(update[0]))
+        self.assertFalse(any(args[0] == "git" for args, _env in calls))
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=stack.OperationError("missing")):
+            with self.assertRaisesRegex(stack.OperationError, "Brak zapisanego"):
+                stack.rollback("work", lambda _stage: None)
+        with self.assertRaisesRegex(stack.OperationError, "pr-review"):
+            stack.rollback("reviewer", lambda _stage: None)
+
+    def test_rollback_job_does_not_run_an_update(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("ab" * 16, "work", "rollback")
+        panel = server.Panel(jobs)
+
+        def rollback(target, stage):
+            self.assertEqual(target, "work")
+            stage("Odtwarzanie poprzedniego obrazu")
+            panel.stop.set()
+
+        with patch.object(stack, "rollback", side_effect=rollback) as rolled, patch.object(stack, "update") as updated:
+            panel.work()
+        rolled.assert_called_once()
+        updated.assert_not_called()
+        finished = jobs.get("ab" * 16)
+        self.assertEqual(finished["state"], "success")
+        self.assertIn("poprzednim obrazie", finished["stage"])
+
+    def test_disk_alert_threshold_accepts_a_percent_or_off(self):
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "90"}):
+            self.assertEqual(server.disk_alert_threshold(), 90)
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "0"}):
+            self.assertIsNone(server.disk_alert_threshold())
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "100"}):
+            with self.assertRaises(ValueError):
+                server.disk_alert_threshold()
 
 
 if __name__ == "__main__":

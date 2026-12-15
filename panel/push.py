@@ -58,14 +58,21 @@ class Push:
         now = int(time.time())
         with jobs.db() as db:
             db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM jobs WHERE finished < ?)", (now - 3600,))
-            row = db.execute("""SELECT job,endpoint,subscription,attempts,state FROM deliveries
-                    JOIN subscriptions USING(endpoint) JOIN jobs ON jobs.id=deliveries.job
-                    WHERE due<=? ORDER BY due LIMIT 1""", (now,)).fetchone()
+            row = db.execute("""SELECT deliveries.job AS job, endpoint, subscription, attempts,
+                    COALESCE(jobs.state, notices.state) AS state, notices.percent AS percent
+                    FROM deliveries JOIN subscriptions USING(endpoint)
+                    LEFT JOIN jobs ON jobs.id=deliveries.job
+                    LEFT JOIN notices ON notices.id=deliveries.job
+                    WHERE due<=? AND (jobs.id IS NOT NULL OR notices.id IS NOT NULL)
+                    ORDER BY due LIMIT 1""", (now,)).fetchone()
         if not row:
             return False
+        payload = {"id": row["job"], "state": row["state"]}
+        if row["state"] == "disk" and row["percent"] is not None:
+            payload["percent"] = row["percent"]
         try:
             self.send(subscription_info=json.loads(row["subscription"]),
-                      data=json.dumps({"id": row["job"], "state": row["state"]}),
+                      data=json.dumps(payload),
                       vapid_private_key=self.vapid, vapid_claims={"sub": self.contact},
                       requests_session=self.session, timeout=8, ttl=3600)
             code = 201

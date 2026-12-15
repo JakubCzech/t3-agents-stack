@@ -20,10 +20,10 @@ class OperationError(Exception):
     pass
 
 
-def limited_output(args, timeout, limit):
+def limited_output(args, timeout, limit, env=None):
     """Read container output within both a byte budget and a wall-clock deadline."""
     deadline = time.monotonic() + timeout
-    with subprocess.Popen(args, cwd=ROOT, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    with subprocess.Popen(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                           stdout=subprocess.PIPE) as process:
         try:
             data = bytearray()
@@ -47,12 +47,12 @@ def limited_output(args, timeout, limit):
                 process.kill()
 
 
-def command(*args, timeout=15, discard=False, limit=None):
+def command(*args, timeout=15, discard=False, limit=None, env=None):
     """Keep engine/build output off the dashboard. It may contain private configuration."""
     try:
         if limit is not None:
-            return limited_output(args, timeout, limit)
-        result = subprocess.run(args, cwd=ROOT, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            return limited_output(args, timeout, limit, env)
+        result = subprocess.run(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL if discard else subprocess.PIPE,
                                 check=True, timeout=timeout, text=True)
         return (result.stdout or "").strip()
@@ -124,10 +124,19 @@ def snapshot():
                 activity = container_activity(container)
             except (OperationError, ValueError, RecursionError):
                 pass  # A starting T3 or a changed DB schema means unknown, not zero tasks.
-        return dict(target=target, state=state, stats=stats.get(container), activity=activity)
+        saved = target != "reviewer" and image_exists(f"arendai-rollback/{container}:previous")
+        return dict(target=target, state=state, stats=stats.get(container), activity=activity, rollback=saved)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         return {"instances": list(pool.map(observe, targets.items())), "sampled": int(time.time())}
+
+
+def image_exists(name):
+    try:
+        command("docker", "image", "inspect", "--format", "{{.Id}}", name, timeout=8)
+        return True
+    except OperationError:
+        return False
 
 
 def review_url(bind):
@@ -255,6 +264,10 @@ def apply_update(target, container, previous, stage, idle):
         command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
                 "--pull", "never", "--wait", "--wait-timeout", "90", service, timeout=180, discard=True)
     stage("Sprawdzanie odpowiedzi HTTP")
+    wait_until_ready(container, target)
+
+
+def wait_until_ready(container, target):
     deadline = time.monotonic() + 90
     while True:
         try:
@@ -265,3 +278,32 @@ def apply_update(target, container, previous, stage, idle):
             if time.monotonic() >= deadline:
                 raise OperationError("Kontener został odtworzony, ale usługa nie potwierdziła gotowości.")
             time.sleep(2)
+
+
+def rollback(target, stage):
+    """Recreate one instance from its saved image. The checkout and shared tag stay put."""
+    if target == "reviewer":
+        raise OperationError("Usługa pr-review nie ma zapisanego obrazu instancji.")
+    stage("Sprawdzanie poprzedniego obrazu")
+    container = configured_container(target, idle=False)
+    if not container:
+        raise OperationError("Instancja nie jest już skonfigurowana.")
+    image = f"arendai-rollback/{container}:previous"
+    if not image_exists(image):
+        raise OperationError("Brak zapisanego poprzedniego obrazu.")
+    try:
+        previous = command("docker", "inspect", "--format", "{{.Id}}", container).split()
+        previous_id = previous[0] if previous else ""
+    except OperationError:
+        previous_id = ""
+    stage("Odtwarzanie poprzedniego obrazu")
+    env = os.environ.copy()
+    env["IMAGE"] = image
+    try:
+        command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
+                "--pull", "never", "--wait", "--wait-timeout", "90", "agents",
+                timeout=180, discard=True, env=env)
+        stage("Sprawdzanie odpowiedzi HTTP")
+        wait_until_ready(container, target)
+    except OperationError as exc:
+        raise OperationError(f"{exc} {diagnosis(container, previous_id, target)}") from exc

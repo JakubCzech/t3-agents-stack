@@ -33,6 +33,12 @@ class Jobs:
                     job TEXT, endpoint TEXT REFERENCES subscriptions(endpoint) ON DELETE CASCADE,
                     attempts INTEGER DEFAULT 0, due INTEGER NOT NULL, PRIMARY KEY(job, endpoint)
                 );
+                CREATE TABLE IF NOT EXISTS notices (
+                    id TEXT PRIMARY KEY, state TEXT NOT NULL, percent REAL, created INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS disk_alert (
+                    id INTEGER PRIMARY KEY CHECK (id = 1), above INTEGER NOT NULL, percent REAL NOT NULL
+                );
             """)
             for row in db.execute("SELECT id FROM jobs WHERE state='running'").fetchall():
                 self.schedule_deliveries(db, row["id"])
@@ -81,7 +87,7 @@ class Jobs:
         with self.db() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("""SELECT id,target,mode FROM jobs WHERE state='queued'
-                                AND (mode='now' OR id=?)""", (idle_id,)).fetchone()
+                                AND (mode IN ('now', 'rollback') OR id=?)""", (idle_id,)).fetchone()
             if row:
                 db.execute("UPDATE jobs SET state='running' WHERE id=?", (row["id"],))
             return row

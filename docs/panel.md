@@ -87,7 +87,7 @@ panel. The app does not cache those responses or queue updates on the phone.
 
 The host samples the configured instances every 12 seconds plus collection time. It uses
 `docker ps` for lifecycle state and `docker stats --no-stream` for CPU and memory usage/limit.
-T3 activity comes from a read-only query on the T3 0.1.15 projections inside each running
+T3 activity comes from a read-only query on the T3 0.1.16 projections inside each running
 agent container. The view shows an active run count and up to 25 recent active tasks per instance
 with title, provider, run state and request time. It does not read conversation messages.
 The host limits and validates each activity response. If one instance returns unusable data,
@@ -163,6 +163,18 @@ difference between total capacity and the sum of used and available space. The h
 records the last valid percentage in each minute on a 0–100% scale. This host reading is
 shared across all instances and remains available when Docker is down.
 
+`AGENTS_DISK_ALERT` is the percentage that sends one Web Push when usage moves from below the
+threshold to that percentage or higher. The default is 90. Set it to `0` or `off` to keep the
+chart and skip the alert. A later sample below the threshold arms the alert again. The page
+shows the threshold next to the disk reading. The alert uses the same subscriptions as update
+notifications; without Web Push the threshold is still shown and nothing is sent. Put the
+variable in the panel service environment:
+
+```ini
+[Service]
+Environment=AGENTS_DISK_ALERT=85
+```
+
 ## Failed updates
 
 Open the job under **Recent updates** (`Ostatnie aktualizacje`). Its last stage identifies whether fetching, building,
@@ -176,9 +188,21 @@ the host. Inspect them with `./agentctl <name> logs --tail 50` before choosing a
 The panel saves the image of the running container as `arendai-rollback/agents-<name>:previous`
 before every build. Even a failed build refreshes this tag, so it identifies the image in use
 when that attempt began. If diagnostics confirm that the original container still serves HTTP,
-it is already running that image. To recreate an instance from the saved image, first restore
-any required matching Compose or mounted configuration from the saved deployment revision.
-For recovery of a single instance, use the [one-time per-instance image override](../UPDATING.md#after-an-operations-panel-update). To also restore the shared image tag for future recreations, use the following commands for an instance named `work` with the default image name:
+it is already running that image.
+
+**Przywróć obraz** on that instance's card recreates only that container from the saved tag.
+The button is unavailable until the tag exists. The job uses the panel's single queue, does not
+fast-forward the checkout, and does not retag `agents:latest`. Later recreations that omit the
+override use the shared tag again. Active sessions on that instance can stop. pr-review has no
+saved instance image and no such button.
+
+The same one-time override from the host, for an instance named `work`:
+
+```sh
+IMAGE=arendai-rollback/agents-work:previous ./agentctl work up -d --no-build --pull never --force-recreate --no-deps --wait agents
+```
+
+To also restore the shared image tag for future recreations, use the following commands:
 
 ```sh
 docker image tag arendai-rollback/agents-work:previous agents:latest
@@ -214,8 +238,9 @@ Reload the user units, then restart the panel between updates. On iOS 16.4 or ne
 installed Home Screen app, tap **Enable notifications** (`Włącz powiadomienia`) and allow notifications. Use **Disable notifications** (`Wyłącz powiadomienia`) on that device to unsubscribe. Allow outbound HTTPS to the browser's push service
 (`*.push.apple.com` for iPhone). The panel and Docker stay on the VPN. [WebKit's iOS Web Push guide](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/)
 
-Subscribed devices receive the outcome of stack updates. The encrypted message contains the job ID
-and outcome. Open it over VPN to see job details after authentication. Delivery is best effort.
+Subscribed devices receive the outcome of stack updates and a disk alert when usage crosses
+`AGENTS_DISK_ALERT`. An update notification contains the job ID and outcome. A disk notification
+opens the panel without a job. Open either over VPN to see details after authentication. Delivery is best effort.
 Pending deliveries survive a service restart. The sender makes up to six attempts within one hour,
 with increasing delays between attempts. After that, the result remains in the panel history.
 Expired subscriptions are removed. A push outage does not repeat a deployment.
