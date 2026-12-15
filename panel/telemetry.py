@@ -71,6 +71,15 @@ def disk_history(jobs, now):
 def note_disk(jobs, disk, threshold):
     """Remember whether usage is at the threshold and notify once each time it crosses upward."""
     if threshold is None:
+        with jobs.db() as db:
+            db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM notices WHERE state='disk')")
+            db.execute("DELETE FROM notices WHERE state='disk'")
+            if disk is not None:
+                db.execute("""INSERT INTO disk_alert (id, above, percent) VALUES (1, 0, ?)
+                              ON CONFLICT(id) DO UPDATE SET above=0, percent=excluded.percent""",
+                           (disk["percent"],))
+            else:
+                db.execute("UPDATE disk_alert SET above=0 WHERE id=1")
         return False
     with jobs.db() as db:
         row = db.execute("SELECT above, percent FROM disk_alert WHERE id=1").fetchone()

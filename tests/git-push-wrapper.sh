@@ -41,6 +41,8 @@ case ${args[$i]:-} in
   rev-parse)
     if [[ " ${args[*]} " == *" --show-toplevel "* ]]; then
       printf '%s\n' "${GIT_STUB_ROOT:?}"
+    elif [[ " ${args[*]} " == *" --absolute-git-dir "* ]]; then
+      printf '%s\n' "${GIT_STUB_ROOT:?}/.git"
     elif [[ -n ${GIT_STUB_HEAD_FILE:-} && -f $GIT_STUB_HEAD_FILE ]]; then
       cat "$GIT_STUB_HEAD_FILE"
     else
@@ -58,6 +60,7 @@ EOF
 cat >"$work/bin/pr-review" <<'EOF'
 #!/bin/bash
 printf 'review\n' >> "${REVIEW_LOG:?}"
+printf 'context %s\n' "${GIT_WORK_TREE:-}" >> "${REVIEW_LOG:?}"
 if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
   printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
 fi
@@ -82,7 +85,7 @@ check "status does not run a review" \
   '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an approved push of HEAD runs pr-review and then git" \
-  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -q "push -u origin HEAD" "$GIT_STUB_PUSH"'
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "push -u origin HEAD" "$GIT_STUB_PUSH"'
 reset
 REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
 REVIEW_CODE=1
@@ -157,6 +160,25 @@ export GIT_STUB_HEAD_FILE=$work/head GIT_STUB_ADVANCE=bbbbbbbbbbbbbbbbbbbbbbbbbb
 check "a HEAD change during review does not push" \
   '! "$wrapper" push origin feature 2>"$work/err" && grep -q "HEAD changed" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 unset GIT_STUB_HEAD_FILE GIT_STUB_ADVANCE
+reset
+mkdir -p "$HOME/.config/agents"
+printf 'origin feature\n' >"$HOME/.config/agents/push-once"
+check "only one of two parallel pushes skips review" \
+  '"$wrapper" push origin feature >"$work/p1" 2>"$work/e1" & "$wrapper" push origin feature >"$work/p2" 2>"$work/e2" & wait &&
+   [ "$(grep -c "^review$" "$REVIEW_LOG")" = 1 ] &&
+   [ "$(cat "$work/e1" "$work/e2" | grep -c "one operator push")" = 1 ] &&
+   [ "$(wc -l < "$GIT_STUB_PUSH")" = 2 ]'
+pair=$(mktemp -d)
+mkdir -p "$pair/A" "$pair/B"
+/usr/bin/git -C "$pair/A" init -q -b feature
+/usr/bin/git -C "$pair/B" init -q -b feature
+/usr/bin/git -C "$pair/A" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m a
+/usr/bin/git -C "$pair/B" -c user.email=b@example.com -c user.name=b commit -q --allow-empty -m b
+reset
+check "a git dir from another work tree is refused" \
+  '! (cd "$pair/A" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" --git-dir="$pair/B/.git" push origin HEAD) 2>"$work/err" &&
+   grep -q "do not match" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
+rm -rf "$pair"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

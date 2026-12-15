@@ -6,7 +6,7 @@ This change pins the current agent CLIs and toolchain, moves the review procedur
 
 ### Upgrade an existing host
 
-1. Finish or cancel panel jobs. Stop the panel with `systemctl --user stop agents-panel`.
+1. Finish or cancel panel jobs. Stop the panel with `systemctl --user stop agents-panel`. Back up its state directory under the same account with owner-only permissions. The default is `~/.local/state/agents-panel`. Keep that copy for the rollback below.
 2. In the clean deployment checkout, fast-forward `main` after this change is merged.
 3. Rebuild the shared image and recreate each instance so the new mounts and `PATH` are applied: `./agentctl <name> up -d --build` for the first, then `./agentctl <name> up -d` for the others. Running sessions stop. Logins and projects stay on their volumes. An instance that restarts before that recreate warns and still starts; it does not get the review skill until it is recreated. A directory already at `~/.claude/skills/pr-review` (or the Codex or Antigravity path) stops that start until it is moved aside.
 4. Start the panel. To change the disk alert, set `AGENTS_DISK_ALERT` in the service environment (default 90, `0` disables the push). Subscribed phones keep their existing VAPID key.

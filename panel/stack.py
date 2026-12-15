@@ -296,8 +296,11 @@ def rollback(target, stage):
         previous_id = previous[0] if previous else ""
     except OperationError:
         previous_id = ""
-    selected = command("./agentctl", target, "ps", "--all", "--quiet", "--no-trunc", "agents")
-    if previous_id and previous_id not in selected.splitlines():
+    selected = [line for line in command(
+        "./agentctl", target, "ps", "--all", "--quiet", "--no-trunc", "agents").splitlines() if line]
+    # An empty inspect means this container is gone. A non-empty Compose list is then some other
+    # container, and recreating it would apply this instance's saved image to that service.
+    if (previous_id and previous_id not in selected) or (not previous_id and selected):
         raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera.")
     stage("Odtwarzanie poprzedniego obrazu")
     env = os.environ.copy()

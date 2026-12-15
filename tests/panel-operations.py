@@ -281,8 +281,11 @@ class Operations(unittest.TestCase):
         sample(10)
         self.assertFalse(panel.status["diskAlert"]["above"])
         sample(80)
+        with jobs.db() as db:
+            first_notice = db.execute("SELECT id FROM notices").fetchone()[0]
         sample(95)
         with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT id FROM notices").fetchone()[0], first_notice)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
         sample(50)
@@ -311,11 +314,16 @@ class Operations(unittest.TestCase):
         self.assertFalse(sender.deliver(jobs))
         with jobs.db() as db:
             self.assertIsNone(db.execute("SELECT 1 FROM deliveries WHERE job=?", (stale,)).fetchone())
-        quiet = server.Panel(Jobs(self.path), disk_alert=None)
-        with patch.object(stack, "snapshot", return_value={"sampled": 8000, "instances": []}), \
-                patch.object(telemetry.shutil, "disk_usage", return_value=(1000, 990, 10)):
-            quiet.sample()
+        quiet = server.Panel(jobs, disk_alert=None)
+        sample(99, quiet)
         self.assertFalse(quiet.status["diskAlert"]["above"])
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT above FROM disk_alert").fetchone()[0], 0)
+        again = server.Panel(jobs, disk_alert=80)
+        sample(99, again)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
 
     def test_rollback_recreates_the_saved_image_without_building(self):
         calls = []
@@ -365,6 +373,19 @@ class Operations(unittest.TestCase):
             stack.rollback("work", lambda _stage: None)
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
                 patch.object(stack, "command", side_effect=wrong):
+            with self.assertRaisesRegex(stack.OperationError, "Compose"):
+                stack.rollback("work", lambda _stage: None)
+        def other_service(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                raise stack.OperationError("missing")
+            if "ps" in args:
+                return "other-id"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=other_service):
             with self.assertRaisesRegex(stack.OperationError, "Compose"):
                 stack.rollback("work", lambda _stage: None)
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \

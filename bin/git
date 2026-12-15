@@ -130,6 +130,18 @@ toplevel=$("$real" "${globals[@]}" rev-parse --show-toplevel 2>/dev/null) || {
   echo "git-push-wrapper: cannot find the repository" >&2
   exit 1
 }
+git_dir=$("$real" "${globals[@]}" rev-parse --absolute-git-dir 2>/dev/null) || {
+  echo "git-push-wrapper: cannot find the repository" >&2
+  exit 1
+}
+own_git_dir=$("$real" -C "$toplevel" rev-parse --absolute-git-dir 2>/dev/null) || {
+  echo "git-push-wrapper: cannot find the repository" >&2
+  exit 1
+}
+if [[ $git_dir != "$own_git_dir" ]]; then
+  echo "git-push-wrapper: the git dir and work tree do not match. Not pushing." >&2
+  exit 1
+fi
 branch=$("$real" "${globals[@]}" symbolic-ref --short HEAD 2>/dev/null) || {
   echo "git-push-wrapper: HEAD is not a branch" >&2
   exit 1
@@ -165,14 +177,17 @@ if [[ $spec == +* || $spec == *refs/tags/* || $spec == :* || $src == "" ]]; then
 fi
 
 override=${HOME:-/home/dev}/.config/agents/push-once
-if [[ -f $override && ! -L $override ]]; then
-  actual=$(sed -n '1p' -- "$override")
-  rest=$(sed -n '2,$p' -- "$override")
-  if [[ $actual == "$remote $branch" && -z $rest ]]; then
-    rm -f -- "$override"
+claim=$override.claim.$$
+# mv is the claim. Two pushes cannot both observe the same one-shot file.
+if [[ -e $override && ! -L $override ]] && mv -- "$override" "$claim" 2>/dev/null; then
+  actual=$(sed -n '1p' -- "$claim")
+  rest=$(sed -n '2,$p' -- "$claim")
+  if [[ -f $claim && ! -L $claim && $actual == "$remote $branch" && -z $rest ]]; then
+    rm -f -- "$claim"
     echo "git-push-wrapper: one operator push of $remote $branch" >&2
     exec "$real" "$@"
   fi
+  mv -- "$claim" "$override" 2>/dev/null || rm -f -- "$claim"
 fi
 
 reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
@@ -182,7 +197,7 @@ reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
 review_log=$(mktemp)
 trap 'rm -f "$review_log"' EXIT
 set +e
-(cd "$toplevel" && pr-review) 2>&1 | tee "$review_log" >&2
+(cd "$toplevel" && GIT_DIR=$git_dir GIT_WORK_TREE=$toplevel pr-review) 2>&1 | tee "$review_log" >&2
 review_status=${PIPESTATUS[0]}
 set -e
 current=$("$real" "${globals[@]}" rev-parse HEAD) || {
