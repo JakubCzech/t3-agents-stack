@@ -36,7 +36,7 @@ It is off by default and the mobile app cannot toggle it, so enable it on the se
 ./agentctl <name> exec sh -c 'printf "%s\n" "{\"providerInstances\":{\"cursor\":{\"driver\":\"cursor\",\"enabled\":true}}}" > ~/.t3/userdata/settings.json'
 docker restart agents-<name>
 ```
-The 0.1.14 setup guide recorded the plain "Grok" entry as disabled. This stack pins 0.1.15.
+The 0.1.14 setup guide recorded the plain "Grok" entry as disabled. This stack pins 0.1.16.
 Inside a new instance create its GitHub key once:
 `ssh-keygen -t ed25519 -N "" -C agents-<name>@vps -f ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts`
 
@@ -70,7 +70,22 @@ A real file already at one of the linked paths in an instance's home volume is k
 
 `start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
 from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). A failed skills link
-produces a warning and T3 starts. Antigravity CLI looks for global skills elsewhere (`~/.gemini/antigravity-cli/skills`) and gets none of them.
+produces a warning and T3 starts. The repository skill `skills/pr-review` is mounted read-only at
+`/etc/agents-skills` and linked to `~/.claude/skills/pr-review`, `~/.agents/skills/pr-review` and
+`~/.gemini/antigravity-cli/skills/pr-review`. A missing skill file or a directory already at one of those
+paths stops T3. Antigravity's loader for that path is the one named in this guide; it has not been executed here.
+
+`claude/settings.json` denies Claude reads of `.env`, `.env.*` and `secrets/**`. It is linked to
+`~/.claude/settings.json` only when that file is absent. An existing settings file is left in place.
+A `Read` deny does not stop a script that opens the file, and Codex, Copilot, Grok and `agy` do not read it.
+
+`bin/git` is ahead of `/usr/bin/git` on `PATH`. Pushing the current branch runs `pr-review` and continues
+only when that command exits 0 and its report ends with `VERDICT: APPROVE`. A push with no branch, a delete,
+a tag, or `main`/`master` is refused. Other git commands are unchanged, and `core.hooksPath` is not set.
+This is not a sandbox: `/usr/bin/git push` skips the wrapper, and so does a `pr-review` earlier on `PATH`.
+During a review-server outage, an operator can allow one push of the current branch by writing one line,
+`origin my-branch`, to `~/.config/agents/push-once` inside that instance. The file is removed when the push
+starts. Do not put that path in an agent prompt.
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.

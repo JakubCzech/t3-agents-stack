@@ -5,8 +5,9 @@ unset CDPATH
 cd "$(dirname "$0")/.."
 
 shellcheck --version
-shellcheck agentctl bin/start-agents reviewer/bin/* tests/*.sh
+shellcheck agentctl bin/start-agents bin/git reviewer/bin/* tests/*.sh
 tests/start-agents.sh
+tests/git-push-wrapper.sh
 python3 tests/agentctl.py
 tests/install-pr-review.sh
 python3 tests/set-aws-credentials.py

@@ -1,0 +1,191 @@
+#!/usr/bin/env bash
+# git wrapper for the agents container. A push of the current branch runs pr-review and
+# continues only after VERDICT: APPROVE. Every other understood command is passed to
+# /usr/bin/git. Deletes, tags, and pushes this script cannot classify fail closed.
+# This is not a sandbox: /usr/bin/git push skips it. See the repository README.
+set -euo pipefail
+
+real=/usr/bin/git
+if [[ -n ${GIT_PUSH_WRAPPER_GIT:-} ]]; then
+  real=$GIT_PUSH_WRAPPER_GIT
+fi
+if [[ ! -x $real ]]; then
+  echo "git-push-wrapper: $real is missing" >&2
+  exit 127
+fi
+if [[ $real -ef "$0" ]]; then
+  echo "git-push-wrapper: refusing to call itself" >&2
+  exit 1
+fi
+
+args=("$@")
+globals=()
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+  token=${args[$i]}
+  case $token in
+    -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path|-c)
+      if [[ $((i + 1)) -ge ${#args[@]} ]]; then
+        echo "git-push-wrapper: missing value for $token" >&2
+        exit 1
+      fi
+      globals+=("$token" "${args[$((i + 1))]}")
+      i=$((i + 2))
+      ;;
+    -C*|--git-dir=*|--work-tree=*|--namespace=*|--super-prefix=*|--config-env=*|--exec-path=*|-c*)
+      globals+=("$token")
+      i=$((i + 1))
+      ;;
+    --no-pager|--paginate|-p|--no-replace-objects|--bare|--literal-pathspecs|--glob-pathspecs|--noglob-pathspecs|--icase-pathspecs|--no-optional-locks|--no-lazy-fetch|--no-advice)
+      globals+=("$token")
+      i=$((i + 1))
+      ;;
+    --)
+      i=$((i + 1))
+      break
+      ;;
+    -*)
+      for ((j = i + 1; j < ${#args[@]}; j++)); do
+        if [[ ${args[$j]} == push ]]; then
+          echo "git-push-wrapper: cannot classify this git command" >&2
+          exit 1
+        fi
+      done
+      exec "$real" "$@"
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $i -ge ${#args[@]} || ${args[$i]} != push ]]; then
+  exec "$real" "$@"
+fi
+
+push_args=("${args[@]:$((i + 1))}")
+positionals=()
+dry=0
+blocked=""
+k=0
+while [[ $k -lt ${#push_args[@]} ]]; do
+  opt=${push_args[$k]}
+  case $opt in
+    --)
+      k=$((k + 1))
+      break
+      ;;
+    --dry-run|-n)
+      dry=1
+      ;;
+    --all|--mirror|--tags|--follow-tags|--prune|--delete|-d)
+      blocked=$opt
+      ;;
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+      ;;
+    --force-with-lease=*|--recurse-submodules=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
+      ;;
+    --repo|--receive-pack|--exec|--push-option|-o|--recurse-submodules|--signed)
+      if [[ $((k + 1)) -ge ${#push_args[@]} ]]; then
+        echo "git-push-wrapper: missing value for $opt" >&2
+        exit 1
+      fi
+      k=$((k + 1))
+      ;;
+    -*)
+      echo "git-push-wrapper: cannot classify push option $opt" >&2
+      exit 1
+      ;;
+    *)
+      positionals+=("$opt")
+      ;;
+  esac
+  k=$((k + 1))
+done
+while [[ $k -lt ${#push_args[@]} ]]; do
+  positionals+=("${push_args[$k]}")
+  k=$((k + 1))
+done
+
+if [[ $dry -eq 1 ]]; then
+  exec "$real" "$@"
+fi
+if [[ -n $blocked ]]; then
+  echo "git-push-wrapper: refusing $blocked; name one current branch instead" >&2
+  exit 1
+fi
+if [[ ${#positionals[@]} -ne 2 ]]; then
+  echo "git-push-wrapper: name the remote and the current branch. A push with no refspec is not classified." >&2
+  exit 1
+fi
+
+remote=${positionals[0]}
+spec=${positionals[1]}
+if [[ $remote == -* || $spec == -* ]]; then
+  echo "git-push-wrapper: cannot classify this push" >&2
+  exit 1
+fi
+
+toplevel=$("$real" "${globals[@]}" rev-parse --show-toplevel 2>/dev/null) || {
+  echo "git-push-wrapper: cannot find the repository" >&2
+  exit 1
+}
+branch=$("$real" "${globals[@]}" symbolic-ref --short HEAD 2>/dev/null) || {
+  echo "git-push-wrapper: HEAD is not a branch" >&2
+  exit 1
+}
+if [[ $branch == main || $branch == master ]]; then
+  echo "git-push-wrapper: refusing to push the default branch" >&2
+  exit 1
+fi
+
+src=$spec
+dst=$spec
+if [[ $spec == *:* ]]; then
+  src=${spec%%:*}
+  dst=${spec#*:}
+fi
+case $src in
+  HEAD|"$branch"|"refs/heads/$branch") ;;
+  *)
+    echo "git-push-wrapper: pr-review covers HEAD ($branch); push that branch" >&2
+    exit 1
+    ;;
+esac
+case $dst in
+  HEAD|"$branch"|"refs/heads/$branch") ;;
+  *)
+    echo "git-push-wrapper: refusing to update $dst" >&2
+    exit 1
+    ;;
+esac
+if [[ $spec == +* || $spec == *refs/tags/* || $spec == :* || $src == "" ]]; then
+  echo "git-push-wrapper: refusing this refspec" >&2
+  exit 1
+fi
+
+override=${HOME:-/home/dev}/.config/agents/push-once
+if [[ -f $override && ! -L $override ]]; then
+  actual=$(sed -n '1p' -- "$override")
+  rest=$(sed -n '2,$p' -- "$override")
+  if [[ $actual == "$remote $branch" && -z $rest ]]; then
+    rm -f -- "$override"
+    echo "git-push-wrapper: one operator push of $remote $branch" >&2
+    exec "$real" "$@"
+  fi
+fi
+
+review_log=$(mktemp)
+trap 'rm -f "$review_log"' EXIT
+set +e
+(cd "$toplevel" && pr-review) 2>&1 | tee "$review_log" >&2
+review_status=${PIPESTATUS[0]}
+set -e
+verdict=$(grep -E '^VERDICT: ' "$review_log" | tail -n 1 || true)
+if [[ $review_status -ne 0 || $verdict != "VERDICT: APPROVE" ]]; then
+  echo "git-push-wrapper: pr-review did not approve HEAD (exit $review_status). Not pushing." >&2
+  exit 1
+fi
+rm -f "$review_log"
+trap - EXIT
+exec "$real" "$@"

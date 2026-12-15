@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
 # The agents container's main process: links what the tools read from the home volume to the shared,
 # read-only files, then runs the given command (T3). Links instead of file mounts, so a change to the rules
-# (git pull on the host) reaches running agents at once: a file mount keeps the replaced file.
-#   ~/.claude/CLAUDE.md      -> /etc/agents-rules/AGENTS.md   Claude Code, Grok (Claude compatibility)
-#   ~/.codex/AGENTS.md       -> /etc/agents-rules/AGENTS.md   Codex (Copilot CLI reads /etc/agents-rules directly)
-#   ~/.gemini/GEMINI.md      -> /etc/agents-rules/AGENTS.md   Antigravity CLI (agy)
-#   ~/.agents/skills/synced  -> ~/.claude/skills/synced       skills Claude Code syncs, for Codex, Copilot, Grok
+# or the review skill (git pull on the host) reaches running agents at once: a file mount keeps the replaced file.
+#   ~/.claude/CLAUDE.md                         -> /etc/agents-rules/AGENTS.md
+#   ~/.codex/AGENTS.md                          -> /etc/agents-rules/AGENTS.md
+#   ~/.gemini/GEMINI.md                         -> /etc/agents-rules/AGENTS.md
+#   ~/.claude/skills/pr-review                  -> /etc/agents-skills/pr-review
+#   ~/.agents/skills/pr-review                  -> /etc/agents-skills/pr-review
+#   ~/.gemini/antigravity-cli/skills/pr-review  -> /etc/agents-skills/pr-review
+#   ~/.claude/settings.json                     -> /etc/agents-claude/settings.json (only when absent)
+#   ~/.agents/skills/synced                     -> ~/.claude/skills/synced
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
-# is left alone. All rule links are required to start T3. The synced skills link is optional.
+# is left alone. Rule links and the review skill are required. The synced skills link is optional. An existing
+# Claude settings file is left in place. When this directory contains git, it is placed first on PATH.
 set -uo pipefail
 
 rules=${AGENTS_RULES:-/etc/agents-rules/AGENTS.md}
@@ -57,5 +62,32 @@ for path in "${rule_links[@]}"; do
   link "$rules" "$path" || exit 1
   [[ $path -ef $rules ]] || { warn "$path does not resolve to $rules"; exit 1; }
 done
+skills=${AGENTS_SKILLS:-/etc/agents-skills}
+[[ $skills = /* ]] || skills=$PWD/$skills
+skill=$skills/pr-review
+[[ -f $skill/SKILL.md && -r $skill/SKILL.md ]] || { warn "$skill/SKILL.md is missing or unreadable"; exit 1; }
+for path in "$home/.claude/skills/pr-review" "$home/.agents/skills/pr-review" \
+            "$home/.gemini/antigravity-cli/skills/pr-review"; do
+  link "$skill" "$path" || exit 1
+done
+settings=${AGENTS_CLAUDE_SETTINGS:-/etc/agents-claude/settings.json}
+[[ $settings = /* ]] || settings=$PWD/$settings
+dest=$home/.claude/settings.json
+if [[ -L $dest && $(readlink -- "$dest") == "$settings" ]]; then
+  :
+elif [[ -e $dest || -L $dest ]]; then
+  warn "leaving existing $dest in place"
+else
+  [[ -f $settings && -r $settings ]] || { warn "$settings is missing or unreadable"; exit 1; }
+  ln -sfn "$settings" "$dest" || { warn "cannot link $dest to $settings"; exit 1; }
+fi
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
+wrapper_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ -x $wrapper_dir/git ]]; then
+  case :$PATH: in
+    *:"$wrapper_dir":*) ;;
+    *) PATH=$wrapper_dir${PATH:+:$PATH} ;;
+  esac
+  export PATH
+fi
 exec "$@"

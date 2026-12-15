@@ -11,8 +11,11 @@ ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
-mkdir -p "$work/rules" "$work/home"
+mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review" "$work/claude"
 echo "rules v1" >"$work/rules/AGENTS.md"
+echo "skill v1" >"$work/skills/pr-review/SKILL.md"
+echo '{"permissions":{"deny":["Read(./.env)"]}}' >"$work/claude/settings.json"
+export AGENTS_SKILLS=$work/skills AGENTS_CLAUDE_SETTINGS=$work/claude/settings.json
 run() { HOME=$work/home AGENTS_RULES=$work/rules/AGENTS.md "$script" "$@" >"$work/out" 2>&1; }
 home=$work/home
 
@@ -22,6 +25,14 @@ check "links ~/.claude/CLAUDE.md to the rules" '[ "$(readlink "$home/.claude/CLA
 check "links ~/.codex/AGENTS.md to the rules" '[ "$(readlink "$home/.codex/AGENTS.md")" = "$work/rules/AGENTS.md" ]'
 check "links ~/.gemini/GEMINI.md to the rules" '[ "$(readlink "$home/.gemini/GEMINI.md")" = "$work/rules/AGENTS.md" ]'
 check "links ~/.agents/skills/synced to the Claude skills" '[ "$(readlink "$home/.agents/skills/synced")" = ../../.claude/skills/synced ]'
+check "links the review skill for Claude, Codex and Antigravity" \
+  '[ "$(readlink "$home/.claude/skills/pr-review")" = "$work/skills/pr-review" ] &&
+   [ "$(readlink "$home/.agents/skills/pr-review")" = "$work/skills/pr-review" ] &&
+   [ "$(readlink "$home/.gemini/antigravity-cli/skills/pr-review")" = "$work/skills/pr-review" ]'
+check "links Claude settings only when the file is absent" \
+  '[ "$(readlink "$home/.claude/settings.json")" = "$work/claude/settings.json" ]'
+check "git on PATH is the push wrapper" \
+  'run sh -c "command -v git" && grep -qx "$here/bin/git" "$work/out"'
 mkdir -p "$home/.claude/skills/synced/b/docx"
 check "the skills link resolves once Claude has synced" '[ -d "$home/.agents/skills/synced/b/docx" ]'
 echo "rules v2" >"$work/rules/AGENTS.md.new" && mv "$work/rules/AGENTS.md.new" "$work/rules/AGENTS.md"
@@ -42,6 +53,19 @@ check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
 check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
+rm "$home/.claude/settings.json" && echo mine >"$home/.claude/settings.json"
+check "an existing Claude settings file is left in place" \
+  'run true && [ ! -L "$home/.claude/settings.json" ] && grep -qx mine "$home/.claude/settings.json" && grep -q "leaving existing" "$work/out"'
+rm "$home/.claude/settings.json"
+check "Claude settings are linked again once the local file is gone" \
+  'run true && [ "$(readlink "$home/.claude/settings.json")" = "$work/claude/settings.json" ]'
+rm "$home/.claude/skills/pr-review" && mkdir -p "$home/.claude/skills/pr-review/local"
+check "a directory at the skill path stops startup" \
+  '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/pr-review/local" ]'
+rm -rf "$home/.claude/skills/pr-review"
+check "missing skill stops startup before running the command" \
+  '! HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/none "$script" touch "$work/ran-skill" >"$work/out" 2>&1 &&
+   [ ! -e "$work/ran-skill" ] && grep -Fq "$work/none/pr-review/SKILL.md" "$work/out"'
 check "missing rules stop startup before running the command" \
   '! HOME=$home AGENTS_RULES=$work/none "$script" touch "$work/ran" >"$work/out" 2>&1 && [ ! -e "$work/ran" ] && grep -Fq "$work/none" "$work/out"'
 # A file where the directory should be: the link cannot be made (also as root, unlike a chmod).

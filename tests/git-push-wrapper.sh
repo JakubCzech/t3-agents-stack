@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# The push wrapper with a stub git and a stub pr-review. No network and no real push.
+# shellcheck disable=SC2016
+set -euo pipefail
+here=$(cd "$(dirname "$0")/.." && pwd)
+wrapper=$here/bin/git
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+fails=0
+ok() { echo "ok   $1"; }
+fail() { echo "FAIL $1"; fails=$((fails + 1)); }
+check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
+
+mkdir -p "$work/bin" "$work/home" "$work/repo"
+export HOME=$work/home
+export GIT_PUSH_WRAPPER_GIT=$work/bin/git
+export GIT_STUB_LOG=$work/git.log
+export GIT_STUB_PUSH=$work/pushed
+export GIT_STUB_ROOT=$work/repo
+export GIT_STUB_BRANCH=feature
+export REVIEW_LOG=$work/review.log
+export REVIEW_BODY=$'report\nVERDICT: APPROVE'
+export REVIEW_CODE=0
+export PATH=$work/bin:$PATH
+
+cat >"$work/bin/git" <<'EOF'
+#!/bin/bash
+printf '%s\n' "$*" >> "${GIT_STUB_LOG:?}"
+args=("$@")
+i=0
+while [[ $i -lt ${#args[@]} ]]; do
+  case ${args[$i]} in
+    -C|--git-dir|--work-tree|-c) i=$((i + 2));;
+    -C*|--git-dir=*|--work-tree=*|-c*) i=$((i + 1));;
+    --) i=$((i + 1)); break;;
+    -*) i=$((i + 1));;
+    *) break;;
+  esac
+done
+case ${args[$i]:-} in
+  rev-parse) printf '%s\n' "${GIT_STUB_ROOT:?}";;
+  symbolic-ref)
+    [[ -n ${GIT_STUB_BRANCH:-} ]] || exit 1
+    printf '%s\n' "$GIT_STUB_BRANCH"
+    ;;
+  push) printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}";;
+esac
+exit 0
+EOF
+cat >"$work/bin/pr-review" <<'EOF'
+#!/bin/bash
+printf 'review\n' >> "${REVIEW_LOG:?}"
+printf '%s\n' "${REVIEW_BODY:-}"
+exit "${REVIEW_CODE:-0}"
+EOF
+chmod 755 "$work/bin/git" "$work/bin/pr-review" "$wrapper"
+
+reset() {
+  : >"$GIT_STUB_LOG"
+  : >"$GIT_STUB_PUSH"
+  : >"$REVIEW_LOG"
+  GIT_STUB_BRANCH=feature
+  REVIEW_BODY=$'report\nVERDICT: APPROVE'
+  REVIEW_CODE=0
+  rm -f "$HOME/.config/agents/push-once"
+}
+
+reset
+check "status does not run a review" \
+  '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "an approved push of HEAD runs pr-review and then git" \
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -q "push -u origin HEAD" "$GIT_STUB_PUSH"'
+reset
+REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
+REVIEW_CODE=1
+check "request changes does not push" \
+  '! "$wrapper" push origin feature && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+REVIEW_BODY=$'VERDICT: APPROVE'
+REVIEW_CODE=2
+check "approve text with a failing review does not push" \
+  '! "$wrapper" push origin feature && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+REVIEW_BODY='looks good'
+REVIEW_CODE=0
+check "exit 0 without a verdict does not push" \
+  '! "$wrapper" push origin feature && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "a push with no refspec is refused" \
+  '! "$wrapper" push origin 2>"$work/err" && grep -q "no refspec" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
+reset
+check "a delete is refused" \
+  '! "$wrapper" push --delete origin feature 2>"$work/err" && grep -q "refusing --delete" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
+reset
+check "a tag push is refused" \
+  '! "$wrapper" push origin refs/tags/v1 2>"$work/err" && grep -q "covers HEAD" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "tags option is refused" \
+  '! "$wrapper" push --tags origin 2>"$work/err" && grep -q "refusing --tags" "$work/err"'
+reset
+GIT_STUB_BRANCH=main
+check "the default branch is refused" \
+  '! "$wrapper" push origin HEAD 2>"$work/err" && grep -q "default branch" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
+reset
+check "a different branch than HEAD is refused" \
+  '! "$wrapper" push origin other 2>"$work/err" && grep -q "covers HEAD" "$work/err"'
+reset
+check "dry-run does not review" \
+  '"$wrapper" push --dry-run origin HEAD && [ ! -s "$REVIEW_LOG" ] && [ -s "$GIT_STUB_PUSH" ]'
+reset
+check "an unknown option in front of push is refused" \
+  '! "$wrapper" --frobnicate push origin feature 2>"$work/err" && grep -q "cannot classify" "$work/err"'
+reset
+check "an unknown option on a non-push command is passed through" \
+  '"$wrapper" --frobnicate status && [ ! -s "$REVIEW_LOG" ]'
+reset
+mkdir -p "$HOME/.config/agents"
+printf 'origin feature\n' >"$HOME/.config/agents/push-once"
+check "an operator file allows one push and is consumed" \
+  '"$wrapper" push origin feature && [ ! -s "$REVIEW_LOG" ] && [ ! -e "$HOME/.config/agents/push-once" ] && [ -s "$GIT_STUB_PUSH" ]'
+reset
+printf 'origin feature\nextra\n' >"$HOME/.config/agents/push-once"
+check "a second line does not skip the review" \
+  '"$wrapper" push origin feature && [ -s "$REVIEW_LOG" ] && [ -f "$HOME/.config/agents/push-once" ]'
+reset
+GIT_STUB_BRANCH=
+check "a detached HEAD is refused" \
+  '! "$wrapper" push origin feature 2>"$work/err" && grep -q "not a branch" "$work/err"'
+reset
+check "the wrapper refuses to call itself" \
+  '! GIT_PUSH_WRAPPER_GIT=$wrapper "$wrapper" status 2>"$work/err" && grep -q "itself" "$work/err"'
+reset
+check "a full refspec of the current branch is pushed after approval" \
+  '"$wrapper" push origin refs/heads/feature:refs/heads/feature && [ -s "$REVIEW_LOG" ] && [ -s "$GIT_STUB_PUSH" ]'
+
+if [ "$fails" != 0 ]; then
+  echo "$fails case(s) failed"
+  exit 1
+fi
+echo "all cases passed"

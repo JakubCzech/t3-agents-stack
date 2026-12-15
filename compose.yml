@@ -50,6 +50,20 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      # Review skill, read-only. start-agents links it into the skill directories the CLIs read.
+      - type: bind
+        source: ./skills
+        target: /etc/agents-skills
+        read_only: true
+        bind:
+          create_host_path: false
+      # Claude deny rules. Linked only when the home volume has no settings file yet.
+      - type: bind
+        source: ./claude
+        target: /etc/agents-claude
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: ./bin
         target: /usr/local/lib/agents
