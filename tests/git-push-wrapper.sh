@@ -64,6 +64,12 @@ printf 'context %s\n' "${GIT_WORK_TREE:-}" >> "${REVIEW_LOG:?}"
 if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
   printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
 fi
+if [[ -n ${GIT_STUB_MOVE_BRANCH:-} ]]; then
+  /usr/bin/git checkout -q -B other HEAD
+  /usr/bin/git checkout -q feature
+  /usr/bin/git -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+  /usr/bin/git checkout -q other
+fi
 printf '%s\n' "${REVIEW_BODY:-}"
 exit "${REVIEW_CODE:-0}"
 EOF
@@ -77,7 +83,7 @@ reset() {
   REVIEW_BODY=$'report\nVERDICT: APPROVE'
   REVIEW_CODE=0
   rm -f "$HOME/.config/agents/push-once"
-  unset GIT_STUB_ADVANCE
+  unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH
 }
 
 reset
@@ -85,7 +91,7 @@ check "status does not run a review" \
   '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an approved push of HEAD runs pr-review and then git" \
-  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "refs/heads/feature:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "0123456789abcdef0123456789abcdef01234567:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
 REVIEW_CODE=1
@@ -153,7 +159,7 @@ check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
 reset
 check "a signed push of the current branch is classified" \
-  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "refs/heads/feature:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "0123456789abcdef0123456789abcdef01234567:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >"$work/head"
 export GIT_STUB_HEAD_FILE=$work/head GIT_STUB_ADVANCE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -194,7 +200,19 @@ check "a configured push refspec cannot retarget the branch" \
   '(cd "$map/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/feature &&
    ! /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/main'
-rm -rf "$pair" "$map"
+race=$(mktemp -d)
+/usr/bin/git -C "$race" init -q --bare dst
+mkdir -p "$race/src"
+/usr/bin/git -C "$race/src" init -q -b feature
+/usr/bin/git -C "$race/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+original=$(/usr/bin/git -C "$race/src" rev-parse HEAD)
+/usr/bin/git -C "$race/src" remote add origin "$race/dst"
+reset
+GIT_STUB_MOVE_BRANCH=1
+check "a branch moved during review does not push the new commit" \
+  '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
+rm -rf "$pair" "$map" "$race"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

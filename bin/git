@@ -191,8 +191,12 @@ if [[ $spec_at -lt 0 ]]; then
   echo "git-push-wrapper: cannot classify this push" >&2
   exit 1
 fi
-# An omitted destination lets remote.<name>.push retarget the branch, including onto main.
-args[spec_at]="refs/heads/${branch}:refs/heads/${branch}"
+reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
+  echo "git-push-wrapper: cannot read HEAD" >&2
+  exit 1
+}
+# The source is this commit. A branch name can move onto another commit while HEAD stays here.
+args[spec_at]="${reviewed}:refs/heads/${branch}"
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
@@ -208,10 +212,6 @@ if [[ -e $override && ! -L $override ]] && mv -- "$override" "$claim" 2>/dev/nul
   mv -- "$claim" "$override" 2>/dev/null || rm -f -- "$claim"
 fi
 
-reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
-  echo "git-push-wrapper: cannot read HEAD" >&2
-  exit 1
-}
 review_log=$(mktemp)
 trap 'rm -f "$review_log"' EXIT
 set +e
