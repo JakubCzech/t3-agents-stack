@@ -265,6 +265,15 @@ check "a push after -- still runs and does not follow tags" \
   '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -- origin feature) &&
    /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
    ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
+reset
+check "a quiet push still publishes the reviewed branch" \
+  '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -q origin feature) &&
+   /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
+   ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
+reset
+check "a quiet push after -- still publishes the reviewed branch" \
+  '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --quiet -- origin feature) &&
+   /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature'
 aliasrepo=$(mktemp -d)
 /usr/bin/git -C "$aliasrepo" init -q --bare dst
 mkdir -p "$aliasrepo/src"

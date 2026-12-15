@@ -22,9 +22,18 @@ fi
 # A fully qualified destination can still update refs/heads/refs/heads/<branch> when that
 # ref exists and refs/heads/<branch> does not. Dry-run shows the ref git actually chose.
 finish_push() {
-  local dry_out dry_status flag spec dest seen
+  local dry_out dry_status flag spec dest seen arg
+  # --quiet hides the porcelain list, and a flag after "--" becomes a refspec.
+  # --no-verify keeps this probe from running the project's pre-push hook.
+  local probe=("${args[@]:0:i+1}" --dry-run --porcelain --no-verify)
+  for arg in "${args[@]:i+1}"; do
+    if [[ $arg == --quiet || $arg == -q ]]; then
+      continue
+    fi
+    probe+=("$arg")
+  done
   set +e
-  dry_out=$("$real" -c color.ui=never "${args[@]:0:i+1}" --dry-run --porcelain "${args[@]:i+1}")
+  dry_out=$("$real" -c color.ui=never "${probe[@]}")
   dry_status=$?
   set -e
   seen=0
