@@ -43,15 +43,26 @@ case ${args[$i]:-} in
       printf '%s\n' "${GIT_STUB_ROOT:?}"
     elif [[ " ${args[*]} " == *" --absolute-git-dir "* ]]; then
       printf '%s\n' "${GIT_STUB_ROOT:?}/.git"
+    elif [[ -n ${GIT_STUB_BRANCH_SHA:-} && " ${args[*]} " == *"refs/heads/${GIT_STUB_BRANCH}"* ]]; then
+      printf '%s\n' "$GIT_STUB_BRANCH_SHA"
     elif [[ -n ${GIT_STUB_HEAD_FILE:-} && -f $GIT_STUB_HEAD_FILE ]]; then
       cat "$GIT_STUB_HEAD_FILE"
+    elif [[ -n ${GIT_STUB_HEAD_SHA:-} && -f ${GIT_STUB_ROOT:?}/switched ]]; then
+      printf '%s\n' "$GIT_STUB_HEAD_SHA"
     else
       printf '%s\n' "0123456789abcdef0123456789abcdef01234567"
     fi
     ;;
   symbolic-ref)
     [[ -n ${GIT_STUB_BRANCH:-} ]] || exit 1
-    printf '%s\n' "$GIT_STUB_BRANCH"
+    if [[ -n ${GIT_STUB_SWITCH_REF:-} && -f ${GIT_STUB_ROOT:?}/switched ]]; then
+      printf '%s\n' "$GIT_STUB_SWITCH_REF"
+    else
+      printf '%s\n' "refs/heads/${GIT_STUB_BRANCH}"
+      if [[ -n ${GIT_STUB_SWITCH_REF:-} ]]; then
+        : >"${GIT_STUB_ROOT:?}/switched"
+      fi
+    fi
     ;;
   push) printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}";;
 esac
@@ -69,7 +80,7 @@ elif [[ -f ${GIT_STUB_HEAD_FILE:-} ]]; then
 elif sha=$(/usr/bin/git rev-parse --verify HEAD 2>/dev/null); then
   report_sha=$sha
 fi
-printf 'Recenzja stub względem origin/main, commit %s, iteracja 1, tryb pełny\n' "${report_sha:0:12}"
+printf 'Recenzja stub względem origin/main, commit %s, iteracja 1, tryb %s\n' "${report_sha:0:12}" "${GIT_STUB_REVIEW_MODE:-pełny}"
 if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
   printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
 fi
@@ -92,7 +103,9 @@ reset() {
   REVIEW_BODY=$'report\nVERDICT: APPROVE'
   REVIEW_CODE=0
   rm -f "$HOME/.config/agents/push-once"
-  unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH GIT_STUB_REPORT_SHA
+  unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH GIT_STUB_REPORT_SHA \
+    GIT_STUB_BRANCH_SHA GIT_STUB_SWITCH_REF GIT_STUB_HEAD_SHA GIT_STUB_REVIEW_MODE
+  rm -f "$GIT_STUB_ROOT/switched"
 }
 
 reset
@@ -203,6 +216,7 @@ mkdir -p "$map/src"
 /usr/bin/git -C "$map/src" init -q -b feature
 /usr/bin/git -C "$map/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m a
 /usr/bin/git -C "$map/src" remote add origin "$map/dst"
+/usr/bin/git -C "$map/src" tag feature
 /usr/bin/git -C "$map/src" config remote.origin.push 'refs/heads/feature:refs/heads/main'
 reset
 check "push -u records the upstream of the reviewed commit" \
@@ -226,6 +240,27 @@ check "a review of another commit does not push" \
   '! (cd "$race/src" && GIT_STUB_REPORT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) 2>"$work/err" &&
    grep -q "did not review" "$work/err" &&
    ! /usr/bin/git -C "$race/dst" show-ref --verify --quiet refs/heads/feature'
+reset
+REVIEW_BODY=$'Sugestia: , commit bbbbbbbbbbbb,\nVERDICT: APPROVE'
+check "a commit id in the review body does not replace the header" \
+  '"$wrapper" push origin feature && grep -F -q "0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+reset
+REVIEW_BODY=$', commit 0123456789ab,\nVERDICT: APPROVE'
+check "a commit id in the review body does not approve another header" \
+  '! GIT_STUB_REPORT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$wrapper" push origin feature 2>"$work/err" &&
+   grep -q "did not review" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+REVIEW_BODY=$'Recenzja stub względem origin/main, commit 0123456789ab, iteracja 1, tryb pełny\nVERDICT: APPROVE'
+check "two review headers do not push" \
+  '! "$wrapper" push origin feature 2>"$work/err" &&
+   grep -q "exactly one" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "an incremental review header is accepted" \
+  'GIT_STUB_REVIEW_MODE=przyrostowy "$wrapper" push origin feature && [ -s "$GIT_STUB_PUSH" ]'
+reset
+check "a checkout of another branch before the commit is read does not push" \
+  '! GIT_STUB_BRANCH_SHA=0123456789abcdef0123456789abcdef01234567 GIT_STUB_SWITCH_REF=refs/heads/other GIT_STUB_HEAD_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb GIT_STUB_REPORT_SHA=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb "$wrapper" push origin feature 2>"$work/err" &&
+   grep -q "left" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 export GIT_STUB_MOVE_BRANCH=1
 check "a branch moved during review does not push the new commit" \

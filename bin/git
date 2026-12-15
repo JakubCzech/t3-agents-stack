@@ -27,9 +27,9 @@ finish_push() {
   "$real" "${args[@]}"
   local status=$?
   set -e
-  if [[ $status -eq 0 ]]; then
+    if [[ $status -eq 0 ]]; then
     "$real" "${globals[@]}" config "branch.${branch}.remote" "$remote"
-    "$real" "${globals[@]}" config "branch.${branch}.merge" "refs/heads/${branch}"
+    "$real" "${globals[@]}" config "branch.${branch}.merge" "$branch_ref"
   fi
   exit "$status"
 }
@@ -174,10 +174,20 @@ if [[ $git_dir != "$own_git_dir" ]]; then
   echo "git-push-wrapper: the git dir and work tree do not match. Not pushing." >&2
   exit 1
 fi
-branch=$("$real" "${globals[@]}" symbolic-ref --short HEAD 2>/dev/null) || {
+# The full ref, not --short. A tag of the same name makes --short print heads/feature,
+# and the push would then update refs/heads/heads/feature.
+branch_ref=$("$real" "${globals[@]}" symbolic-ref HEAD 2>/dev/null) || {
   echo "git-push-wrapper: HEAD is not a branch" >&2
   exit 1
 }
+case $branch_ref in
+  refs/heads/*[!/]) ;;
+  *)
+    echo "git-push-wrapper: HEAD is not a branch" >&2
+    exit 1
+    ;;
+esac
+branch=${branch_ref#refs/heads/}
 if [[ $branch == main || $branch == master ]]; then
   echo "git-push-wrapper: refusing to push the default branch" >&2
   exit 1
@@ -211,13 +221,23 @@ if [[ $spec_at -lt 0 ]]; then
   echo "git-push-wrapper: cannot classify this push" >&2
   exit 1
 fi
-reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
+# The commit is the one this branch ref points at. HEAD can be checked out onto
+# another branch before this read; that other commit must not be published here.
+reviewed=$("$real" "${globals[@]}" rev-parse --verify "${branch_ref}^{commit}") || {
+  echo "git-push-wrapper: cannot read ${branch_ref}" >&2
+  exit 1
+}
+head_ref=$("$real" "${globals[@]}" symbolic-ref HEAD 2>/dev/null || true)
+head_sha=$("$real" "${globals[@]}" rev-parse --verify HEAD) || {
   echo "git-push-wrapper: cannot read HEAD" >&2
   exit 1
 }
-# The source is this commit. A branch name can move onto another commit while HEAD stays here.
+if [[ $head_ref != "$branch_ref" || $head_sha != "$reviewed" ]]; then
+  echo "git-push-wrapper: HEAD left ${branch_ref} before the review. Not pushing." >&2
+  exit 1
+fi
 # ^{commit} keeps git from treating the SHA as a ref name.
-args[spec_at]="${reviewed}^{commit}:refs/heads/${branch}"
+args[spec_at]="${reviewed}^{commit}:${branch_ref}"
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
@@ -247,9 +267,28 @@ if [[ $current != "$reviewed" ]]; then
   echo "git-push-wrapper: HEAD changed during pr-review. Not pushing." >&2
   exit 1
 fi
-# pr-review pins HEAD when it starts. That can differ from the SHA read above if HEAD moved
-# and came back. The verdict names the commit it actually reviewed.
-reported=$(grep -E ', commit [0-9a-f]{12},' "$review_log" | tail -n 1 | sed -n 's/.*, commit \([0-9a-f]\{12\}\),.*/\1/p')
+# pr-review names the commit in one header line. A later ", commit <sha>," is only text
+# in the report, and more than one header is not a single answer.
+header_re='^Recenzja .+ względem origin/.+, commit [0-9a-f]{12}, iteracja [^,]+, tryb (pełny|przyrostowy)$'
+headers=()
+while IFS= read -r header_line; do
+  [[ -n $header_line ]] || continue
+  headers+=("$header_line")
+done < <(grep -E "$header_re" -- "$review_log" || true)
+if [[ ${#headers[@]} -ne 1 ]]; then
+  echo "git-push-wrapper: pr-review did not name exactly one commit. Not pushing." >&2
+  exit 1
+fi
+header=${headers[0]}
+reported=""
+if [[ $header =~ ^Recenzja\ .+\ względem\ origin/.+,\ commit\ ([0-9a-f]{12}),\ iteracja\ [^,]+,\ tryb\ (pełny|przyrostowy)$ ]]; then
+  reported=${BASH_REMATCH[1]}
+fi
+prefix=${header%%", commit ${reported}, iteracja "*}
+if [[ -z $reported || $prefix =~ ,\ commit\ [0-9a-f]{12}, ]]; then
+  echo "git-push-wrapper: pr-review did not name exactly one commit. Not pushing." >&2
+  exit 1
+fi
 if [[ ${#reviewed} -lt 12 || $reported != "${reviewed:0:12}" ]]; then
   echo "git-push-wrapper: pr-review did not review ${reviewed}. Not pushing." >&2
   exit 1
