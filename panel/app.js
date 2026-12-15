@@ -25,15 +25,28 @@ function issue(text) {
   byId("issue").textContent = text || "";
   byId("issue").hidden = !text;
 }
-function openUpdate(target) {
+function newRequest(target) {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
-  request = {target, id: Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("")};
+  return {target, id: Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("")};
+}
+function openUpdate(target) {
+  request = newRequest(target);
   byId("dialog-title").textContent = "Aktualizacja · " + target;
   byId("detail").textContent = target === "reviewer"
     ? "Przywrócenie kontenera z konfiguracji hosta i instalacja najnowszego pr-review mogą przerwać trwające recenzje."
     : "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
   byId("idle-option").hidden = target === "reviewer";
   byId("idle-mode").checked = byId("idle-mode").disabled = false;
+  byId("submit").textContent = "Zleć aktualizację";
+  byId("feedback").textContent = "";
+  byId("confirm").showModal();
+}
+function openRollback(target) {
+  request = {...newRequest(target), mode: "rollback"};
+  byId("dialog-title").textContent = "Przywracanie obrazu · " + target;
+  byId("detail").textContent = "Panel odtworzy tę instancję z zapisanego obrazu. Katalog wdrożenia i wspólny tag agents:latest zostają bez zmian. Aktywne sesje mogą zostać przerwane.";
+  byId("idle-option").hidden = true;
+  byId("submit").textContent = "Przywróć obraz";
   byId("feedback").textContent = "";
   byId("confirm").showModal();
 }
@@ -43,6 +56,14 @@ function updateButton(instance, disabled) {
   button.disabled = disabled || instance.state !== "running";
   button.setAttribute("aria-label", "Aktualizuj " + instance.target);
   button.addEventListener("click", () => openUpdate(instance.target));
+  return button;
+}
+function rollbackButton(instance, disabled) {
+  const button = node("button", "Przywróć obraz");
+  button.type = "button";
+  button.disabled = disabled || !instance.rollback;
+  button.setAttribute("aria-label", "Przywróć obraz " + instance.target);
+  button.addEventListener("click", () => openRollback(instance.target));
   return button;
 }
 function reading(label, value) {
@@ -59,7 +80,7 @@ function card(instance, busy, versions) {
   readings.append(reading("CPU", instance.stats?.cpu), reading("RAM", instance.stats?.memory),
     reading("Zadania", instance.activity?.total));
   const controls = node("div", undefined, "controls");
-  controls.append(updateButton(instance, busy));
+  controls.append(updateButton(instance, busy), rollbackButton(instance, busy));
   item.append(header, readings, versionInfo(instance.target, versions), controls);
   return item;
 }
@@ -69,7 +90,7 @@ function render(data) {
   issue(data.issue);
   showPushOption(data.pushKey);
   const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions,
-    data.disk, data.diskHistory, Math.floor((data.diskSampled || 0) / 60)]);
+    data.disk, data.diskHistory, data.diskAlert, Math.floor((data.diskSampled || 0) / 60)]);
   if (key === signature) return;
   signature = key;
   const agents = data.instances.filter(i => i.target !== "reviewer");
@@ -117,7 +138,8 @@ function jobRow(job) {
   row.id = "job-" + job.id;
   const head = node("div", undefined, "row-head");
   const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
-  head.append(node("strong", job.target === "reviewer" ? "pr-review" : job.target), badge(job.mode === "idle" && job.state === "queued" ? "Czeka na bezczynność" : phases[job.state], kind));
+  const title = job.mode === "rollback" ? job.target + " · obraz" : (job.target === "reviewer" ? "pr-review" : job.target);
+  head.append(node("strong", title), badge(job.mode === "idle" && job.state === "queued" ? "Czeka na bezczynność" : phases[job.state], kind));
   row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
     (job.stage ? " · " + job.stage : ""), "meta"));
   if (job.mode === "idle" && job.state === "queued") {

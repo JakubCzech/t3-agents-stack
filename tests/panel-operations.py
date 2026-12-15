@@ -3,11 +3,13 @@
 import base64
 from contextlib import closing
 import json
+import os
 from pathlib import Path
 import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -249,6 +251,200 @@ class Operations(unittest.TestCase):
         with jobs.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0], 0)
         self.assertFalse(sender.deliver(jobs))
+
+    def test_disk_alert_notifies_once_each_time_usage_crosses_the_threshold(self):
+        jobs = Jobs(self.path)
+        panel = server.Panel(jobs, disk_alert=80)
+        endpoint = "https://web.push.apple.com/example"
+        def encoded(data):
+            return base64.urlsafe_b64encode(data).decode().rstrip("=")
+        sub = push.subscription({"endpoint": endpoint, "keys": {"auth": encoded(bytes(16)),
+                                "p256dh": encoded(b"\x04" + bytes(64))}})
+        with jobs.db() as db:
+            db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
+
+        frozen = int(time.time())
+
+        def sample(percent, target=panel):
+            used = int(percent * 10)
+            with patch.object(server.time, "time", return_value=frozen), \
+                    patch.object(stack, "snapshot", return_value={"sampled": frozen, "instances": []}), \
+                    patch.object(telemetry.shutil, "disk_usage", return_value=(1000, used, 1000 - used)):
+                target.sample()
+
+        sample(10)
+        self.assertEqual(panel.status["diskAlert"], {"threshold": 80, "above": False})
+        panel.disk_alert = 5
+        sample(10)
+        self.assertTrue(panel.status["diskAlert"]["above"])
+        panel.disk_alert = 80
+        sample(10)
+        self.assertFalse(panel.status["diskAlert"]["above"])
+        sample(80)
+        with jobs.db() as db:
+            first_notice = db.execute("SELECT id FROM notices").fetchone()[0]
+        sample(95)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT id FROM notices").fetchone()[0], first_notice)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+        sample(50)
+        self.assertFalse(panel.status["diskAlert"]["above"])
+        sample(81)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM deliveries").fetchone()[0], 1)
+            percent = db.execute("SELECT percent FROM notices").fetchone()[0]
+        self.assertEqual(percent, 81.0)
+        sender = object.__new__(push.Push)
+        sender.vapid = sender.contact = sender.session = None
+        sender.send = Mock()
+        self.assertTrue(sender.deliver(jobs))
+        self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["state"], "disk")
+        self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["percent"], 81.0)
+        raised = server.Panel(jobs, disk_alert=99)
+        sample(99, raised)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT percent FROM notices").fetchone()[0], 99.0)
+        self.assertTrue(sender.deliver(jobs))
+        stale = "cd" * 16
+        with jobs.db() as db:
+            db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",
+                       (stale, "disk", 99, int(time.time()) - 4000))
+            db.execute("INSERT INTO deliveries (job,endpoint,due) VALUES (?,?,0)", (stale, endpoint))
+        self.assertFalse(sender.deliver(jobs))
+        with jobs.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM deliveries WHERE job=?", (stale,)).fetchone())
+        quiet = server.Panel(jobs, disk_alert=None)
+        sample(99, quiet)
+        self.assertFalse(quiet.status["diskAlert"]["above"])
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT above FROM disk_alert").fetchone()[0], 0)
+        again = server.Panel(jobs, disk_alert=80)
+        sample(99, again)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
+
+    def test_disabled_disk_alert_is_cleared_before_push_starts(self):
+        jobs = Jobs(self.path)
+        endpoint = "https://web.push.apple.com/example"
+
+        def encoded(data):
+            return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+        sub = push.subscription({"endpoint": endpoint, "keys": {"auth": encoded(bytes(16)),
+                                "p256dh": encoded(b"\x04" + bytes(64))}})
+        notice = "ab" * 16
+        with jobs.db() as db:
+            db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
+            db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",
+                       (notice, "disk", 95, int(time.time())))
+            db.execute("INSERT INTO deliveries (job,endpoint,due) VALUES (?,?,0)", (notice, endpoint))
+        panel = server.Panel(jobs, disk_alert=None)
+        source = Path(server.__file__).read_text()
+        self.assertLess(source.index("server.panel.prepare()"), source.index("target=notifier.run"))
+        panel.prepare()
+        sender = object.__new__(push.Push)
+        sender.vapid = sender.contact = sender.session = None
+        sender.send = Mock()
+        self.assertFalse(sender.deliver(jobs))
+
+    def test_rollback_recreates_the_saved_image_without_building(self):
+        calls = []
+
+        def command(*args, **kwargs):
+            calls.append((args, kwargs.get("env")))
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "oldid"
+            if args[0] == "./agentctl" and "ps" in args:
+                return "oldid"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=command):
+            stack.rollback("work", lambda _stage: None)
+        self.assertEqual(calls[0][0][:3], ("docker", "image", "inspect"))
+        update = next(item for item in calls if item[0][:3] == ("./agentctl", "work", "up"))
+        self.assertEqual(update[1]["IMAGE"], "arendai-rollback/agents-work:previous")
+        self.assertIn("--no-build", update[0])
+        ps = next(args for args, _env in calls if args[0] == "./agentctl" and "ps" in args)
+        self.assertIn("--all", ps)
+        self.assertNotIn("--pull always", " ".join(update[0]))
+        self.assertFalse(any(args[0] == "git" for args, _env in calls))
+
+        def wrong(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "oldid"
+            if "ps" in args:
+                return "other"
+            return ""
+
+        def stopped(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "stopped-id"
+            if "ps" in args:
+                return "" if "--all" not in args else "stopped-id"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=stopped):
+            stack.rollback("work", lambda _stage: None)
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=wrong):
+            with self.assertRaisesRegex(stack.OperationError, "Compose"):
+                stack.rollback("work", lambda _stage: None)
+        def other_service(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                raise stack.OperationError("missing")
+            if "ps" in args:
+                return "other-id"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=other_service):
+            with self.assertRaisesRegex(stack.OperationError, "Compose"):
+                stack.rollback("work", lambda _stage: None)
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=stack.OperationError("missing")):
+            with self.assertRaisesRegex(stack.OperationError, "Brak zapisanego"):
+                stack.rollback("work", lambda _stage: None)
+        with self.assertRaisesRegex(stack.OperationError, "pr-review"):
+            stack.rollback("reviewer", lambda _stage: None)
+
+    def test_rollback_job_does_not_run_an_update(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("ab" * 16, "work", "rollback")
+        panel = server.Panel(jobs)
+
+        def rollback(target, stage):
+            self.assertEqual(target, "work")
+            stage("Odtwarzanie poprzedniego obrazu")
+            panel.stop.set()
+
+        with patch.object(stack, "rollback", side_effect=rollback) as rolled, patch.object(stack, "update") as updated:
+            panel.work()
+        rolled.assert_called_once()
+        updated.assert_not_called()
+        finished = jobs.get("ab" * 16)
+        self.assertEqual(finished["state"], "success")
+        self.assertIn("poprzednim obrazie", finished["stage"])
+
+    def test_disk_alert_threshold_accepts_a_percent_or_off(self):
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "90"}):
+            self.assertEqual(server.disk_alert_threshold(), 90)
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "0"}):
+            self.assertIsNone(server.disk_alert_threshold())
+        with patch.dict(os.environ, {"AGENTS_DISK_ALERT": "100"}):
+            with self.assertRaises(ValueError):
+                server.disk_alert_threshold()
 
 
 if __name__ == "__main__":

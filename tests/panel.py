@@ -78,7 +78,7 @@ class PanelTests(unittest.TestCase):
             raise stack.OperationError("schema unavailable")
         with patch.object(stack, "command", side_effect=fake):
             work, reviewer = stack.snapshot()["instances"]
-        self.assertEqual(work, dict(target="work", state="running", activity=None,
+        self.assertEqual(work, dict(target="work", state="running", activity=None, rollback=False,
                                     stats=dict(cpu="6.2%", memory="1GiB / 4GiB")))
         self.assertEqual(reviewer["state"], "exited")
 
@@ -92,6 +92,8 @@ class PanelTests(unittest.TestCase):
                 return "agents-work\trunning\nagents-second\trunning\nreviewer\trunning"
             if args[1] == "stats":
                 return "agents-second\t2%\t1GiB / 4GiB"
+            if args[1] == "image":
+                return "sha256:saved"
             self.assertEqual(args[3:6], ("/usr/bin/python3", "-I", "-c"))
             self.assertEqual(kwargs["limit"], stack.ACTIVITY_LIMIT)
             return json.dumps(valid) if args[2] == "agents-work" else invalid
@@ -318,6 +320,8 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(send("POST", "/api/updates", body, Origin="http://" + httpd.authority,
                                       **headers)[0], 403)
                 self.assertEqual(send("POST", "/api/updates", body, Origin=httpd.origin, **headers)[0], 202)
+                rollback = json.dumps({"target": "reviewer", "id": "e" * 32, "mode": "rollback"})
+                self.assertEqual(send("POST", "/api/updates", rollback, Origin=httpd.origin, **headers)[0], 400)
             finally:
                 httpd.shutdown()
                 thread.join()

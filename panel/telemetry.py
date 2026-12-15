@@ -1,7 +1,11 @@
 """One hour of instance and host filesystem measurements in minute buckets."""
 import math
 import re
+import secrets
 import shutil
+import time
+
+from jobs import Jobs
 
 
 def host_disk(path):
@@ -62,3 +66,37 @@ def disk_history(jobs, now):
     with jobs.db() as db:
         return [list(row) for row in db.execute(
             "SELECT minute,percent FROM disk_metrics WHERE minute>? AND minute<=? ORDER BY minute", (now - 3600, now))]
+
+
+def note_disk(jobs, disk, threshold):
+    """Remember whether usage is at the threshold and notify once each time it crosses upward."""
+    if threshold is None:
+        with jobs.db() as db:
+            db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM notices WHERE state='disk')")
+            db.execute("DELETE FROM notices WHERE state='disk'")
+            if disk is not None:
+                db.execute("""INSERT INTO disk_alert (id, above, percent) VALUES (1, 0, ?)
+                              ON CONFLICT(id) DO UPDATE SET above=0, percent=excluded.percent""",
+                           (disk["percent"],))
+            else:
+                db.execute("UPDATE disk_alert SET above=0 WHERE id=1")
+        return False
+    with jobs.db() as db:
+        row = db.execute("SELECT above, percent FROM disk_alert WHERE id=1").fetchone()
+        if disk is None:
+            return bool(row["above"]) if row else False
+        above = disk["percent"] >= threshold
+        # A raised threshold alerts again. A lowered one alerts if the last reading was not already an alert.
+        was = row is not None and bool(row["above"]) and row["percent"] >= threshold
+        if above and not was:
+            notice = secrets.token_hex(16)
+            db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",
+                       (notice, "disk", disk["percent"], int(time.time())))
+            db.execute("DELETE FROM notices WHERE state='disk' AND id!=?", (notice,))
+            db.execute("""DELETE FROM deliveries WHERE job NOT IN
+                          (SELECT id FROM jobs UNION SELECT id FROM notices)""")
+            Jobs.schedule_deliveries(db, notice)
+        db.execute("""INSERT INTO disk_alert (id, above, percent) VALUES (1, ?, ?)
+                      ON CONFLICT(id) DO UPDATE SET above=excluded.above, percent=excluded.percent""",
+                   (int(above), disk["percent"]))
+        return above

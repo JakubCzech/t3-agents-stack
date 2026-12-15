@@ -1,4 +1,4 @@
-"""Read active runs from a T3 0.1.15 instance. Executed inside the agents container."""
+"""Read active runs from a T3 0.1.16 instance. Executed inside the agents container."""
 
 from contextlib import closing
 import json

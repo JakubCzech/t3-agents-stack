@@ -119,6 +119,14 @@ test("push reports the result and opens only the matching local job", async () =
   await pending;
   assert.equal(title, panelName);
   assert.equal(notification.body, "Aktualizacja nie powiodła się");
+  handlers.push({data: {json: () => ({id: "b".repeat(32), state: "disk", percent: 91.5})}, waitUntil(p) { pending = p; }});
+  await pending;
+  assert.equal(notification.body, "Zajęte 91,5% dysku VPS");
+  assert.equal(notification.tag, "disk-alert");
+  assert.equal(JSON.stringify(notification.data), "{}");
+  handlers.notificationclick({notification: {close() {}, data: notification.data}, waitUntil(p) { pending = p; }});
+  await pending;
+  assert.equal(opened, origin + "/");
   for (const [value, expected] of [[id, origin + "/?job=" + id], ["https://example.test", origin + "/"]]) {
     handlers.notificationclick({notification: {close() {}, data: {id: value}}, waitUntil(p) { pending = p; }});
     await pending;

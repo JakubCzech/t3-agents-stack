@@ -82,4 +82,6 @@ requirements before its checks, with uv. Set `CODEARTIFACT_DOMAIN`, `CODEARTIFAC
 that token, as they can already use the instance role.
 
 Reviews run the repository's lint and tests inside this container, with access to its logins. Review
-only branches you trust until the checks run under a separate user (planned with remote reviews).
+only branches you trust until the checks run under a separate user. That user stays blocked on the
+pr-review repository: this image can add a uid, and only pr-review can drop to it before the test
+command. Adding the user here would not change the check.
