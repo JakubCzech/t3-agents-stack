@@ -100,6 +100,11 @@ class Panel:
                 above = disk["percent"] >= self.disk_alert
         self.status["diskAlert"] = {"threshold": self.disk_alert, "above": bool(above)}
 
+    def prepare(self):
+        """Drop queued disk alerts before any sender starts when the alert is off."""
+        if self.disk_alert is None:
+            telemetry.note_disk(self.jobs, None, None)
+
     def observe(self):
         while not self.stop.is_set():
             self.sample()
@@ -384,6 +389,7 @@ def main():
             except Exception:
                 parser.error("cannot configure Web Push: check dependencies, VAPID key and contact")
         server.panel = Panel(Jobs(args.state_dir / "jobs.sqlite"), notifier, disk_alert)
+        server.panel.prepare()
         if notifier:
             threading.Thread(target=notifier.run, args=(server.panel.jobs, server.panel.stop), daemon=True).start()
         for task in (server.panel.observe, server.panel.observe_versions, server.panel.work):

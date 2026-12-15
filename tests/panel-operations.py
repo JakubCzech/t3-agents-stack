@@ -325,6 +325,30 @@ class Operations(unittest.TestCase):
         with jobs.db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM notices").fetchone()[0], 1)
 
+    def test_disabled_disk_alert_is_cleared_before_push_starts(self):
+        jobs = Jobs(self.path)
+        endpoint = "https://web.push.apple.com/example"
+
+        def encoded(data):
+            return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+        sub = push.subscription({"endpoint": endpoint, "keys": {"auth": encoded(bytes(16)),
+                                "p256dh": encoded(b"\x04" + bytes(64))}})
+        notice = "ab" * 16
+        with jobs.db() as db:
+            db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
+            db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",
+                       (notice, "disk", 95, int(time.time())))
+            db.execute("INSERT INTO deliveries (job,endpoint,due) VALUES (?,?,0)", (notice, endpoint))
+        panel = server.Panel(jobs, disk_alert=None)
+        source = Path(server.__file__).read_text()
+        self.assertLess(source.index("server.panel.prepare()"), source.index("target=notifier.run"))
+        panel.prepare()
+        sender = object.__new__(push.Push)
+        sender.vapid = sender.contact = sender.session = None
+        sender.send = Mock()
+        self.assertFalse(sender.deliver(jobs))
+
     def test_rollback_recreates_the_saved_image_without_building(self):
         calls = []
 

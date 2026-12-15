@@ -85,7 +85,7 @@ check "status does not run a review" \
   '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an approved push of HEAD runs pr-review and then git" \
-  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "push -u origin HEAD" "$GIT_STUB_PUSH"'
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -q "refs/heads/feature:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
 REVIEW_CODE=1
@@ -153,7 +153,7 @@ check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
 reset
 check "a signed push of the current branch is classified" \
-  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "origin feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "refs/heads/feature:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >"$work/head"
 export GIT_STUB_HEAD_FILE=$work/head GIT_STUB_ADVANCE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -178,7 +178,23 @@ reset
 check "a git dir from another work tree is refused" \
   '! (cd "$pair/A" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" --git-dir="$pair/B/.git" push origin HEAD) 2>"$work/err" &&
    grep -q "do not match" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
-rm -rf "$pair"
+reset
+check "an exported GIT_DIR from another repository is refused" \
+  '! (cd "$pair/A" && GIT_DIR="$pair/B/.git" GIT_WORK_TREE="$pair/A" GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin HEAD) 2>"$work/err" &&
+   grep -q "do not match" "$work/err" && [ ! -s "$REVIEW_LOG" ]'
+map=$(mktemp -d)
+/usr/bin/git -C "$map" init -q --bare dst
+mkdir -p "$map/src"
+/usr/bin/git -C "$map/src" init -q -b feature
+/usr/bin/git -C "$map/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m a
+/usr/bin/git -C "$map/src" remote add origin "$map/dst"
+/usr/bin/git -C "$map/src" config remote.origin.push 'refs/heads/feature:refs/heads/main'
+reset
+check "a configured push refspec cannot retarget the branch" \
+  '(cd "$map/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/feature &&
+   ! /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/main'
+rm -rf "$pair" "$map"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

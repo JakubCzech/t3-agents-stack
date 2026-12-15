@@ -67,6 +67,8 @@ push_args=("${args[@]:$((i + 1))}")
 positionals=()
 dry=0
 blocked=""
+spec_at=-1
+positional_count=0
 k=0
 while [[ $k -lt ${#push_args[@]} ]]; do
   opt=${push_args[$k]}
@@ -98,12 +100,20 @@ while [[ $k -lt ${#push_args[@]} ]]; do
       ;;
     *)
       positionals+=("$opt")
+      positional_count=$((positional_count + 1))
+      if [[ $positional_count -eq 2 ]]; then
+        spec_at=$((i + 1 + k))
+      fi
       ;;
   esac
   k=$((k + 1))
 done
 while [[ $k -lt ${#push_args[@]} ]]; do
   positionals+=("${push_args[$k]}")
+  if [[ $positional_count -eq 1 ]]; then
+    spec_at=$((i + 1 + k))
+  fi
+  positional_count=$((positional_count + 1))
   k=$((k + 1))
 done
 
@@ -134,7 +144,9 @@ git_dir=$("$real" "${globals[@]}" rev-parse --absolute-git-dir 2>/dev/null) || {
   echo "git-push-wrapper: cannot find the repository" >&2
   exit 1
 }
-own_git_dir=$("$real" -C "$toplevel" rev-parse --absolute-git-dir 2>/dev/null) || {
+# Drop inherited GIT_DIR and GIT_WORK_TREE. Otherwise both lookups report the
+# exported git dir and a split environment is accepted.
+own_git_dir=$(env -u GIT_DIR -u GIT_WORK_TREE "$real" -C "$toplevel" rev-parse --absolute-git-dir 2>/dev/null) || {
   echo "git-push-wrapper: cannot find the repository" >&2
   exit 1
 }
@@ -175,6 +187,12 @@ if [[ $spec == +* || $spec == *refs/tags/* || $spec == :* || $src == "" ]]; then
   echo "git-push-wrapper: refusing this refspec" >&2
   exit 1
 fi
+if [[ $spec_at -lt 0 ]]; then
+  echo "git-push-wrapper: cannot classify this push" >&2
+  exit 1
+fi
+# An omitted destination lets remote.<name>.push retarget the branch, including onto main.
+args[spec_at]="refs/heads/${branch}:refs/heads/${branch}"
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
@@ -185,7 +203,7 @@ if [[ -e $override && ! -L $override ]] && mv -- "$override" "$claim" 2>/dev/nul
   if [[ -f $claim && ! -L $claim && $actual == "$remote $branch" && -z $rest ]]; then
     rm -f -- "$claim"
     echo "git-push-wrapper: one operator push of $remote $branch" >&2
-    exec "$real" "$@"
+    exec "$real" "${args[@]}"
   fi
   mv -- "$claim" "$override" 2>/dev/null || rm -f -- "$claim"
 fi
@@ -215,4 +233,4 @@ if [[ $review_status -ne 0 || $verdict != "VERDICT: APPROVE" ]]; then
 fi
 rm -f "$review_log"
 trap - EXIT
-exec "$real" "$@"
+exec "$real" "${args[@]}"
