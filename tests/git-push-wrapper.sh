@@ -306,6 +306,32 @@ check "a project pre-push hook still sees the push record" \
   '! (cd "$hookrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(cat "$hookrepo/seen")" = "refs/heads/feature" ] &&
    ! /usr/bin/git -C "$hookrepo/dst" show-ref --verify --quiet refs/heads/feature'
+reset
+: >"$hookrepo/seen"
+check "no-verify then verify still runs the project hook" \
+  '! (cd "$hookrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --no-verify --verify origin feature) &&
+   [ "$(cat "$hookrepo/seen")" = "refs/heads/feature" ] &&
+   ! /usr/bin/git -C "$hookrepo/dst" show-ref --verify --quiet refs/heads/feature'
+rel=$(mktemp -d)
+/usr/bin/git -C "$rel" init -q --bare dst
+mkdir -p "$rel/src/sub"
+/usr/bin/git -C "$rel/src" init -q -b feature
+/usr/bin/git -C "$rel/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+rel_a=$(/usr/bin/git -C "$rel/src" rev-parse HEAD)
+/usr/bin/git -C "$rel/src" remote add origin "$rel/dst"
+/usr/bin/git -C "$rel/src" push -q origin "${rel_a}^{commit}:refs/heads/refs/heads/feature"
+/usr/bin/git -C "$rel/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+reset
+check "a relative TMPDIR does not skip the destination check" \
+  '! (cd "$rel" && TMPDIR=. GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" -C "$rel/src" push origin feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   ! /usr/bin/git -C "$rel/dst" show-ref --verify --quiet refs/heads/feature &&
+   [ "$(/usr/bin/git -C "$rel/dst" rev-parse refs/heads/refs/heads/feature)" = "$rel_a" ]'
+reset
+check "a relative TMPDIR in a subdirectory does not skip the destination check" \
+  '! (cd "$rel/src/sub" && TMPDIR=. GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   [ "$(/usr/bin/git -C "$rel/dst" rev-parse refs/heads/refs/heads/feature)" = "$rel_a" ]'
 check "no-verify does not skip the destination check" \
   '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --no-verify origin feature) 2>"$work/err" &&
    grep -q "would update" "$work/err" &&
@@ -407,7 +433,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$hookrepo" "$conn" "$spoof" "$race"
+rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$hookrepo" "$rel" "$conn" "$spoof" "$race"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
