@@ -206,11 +206,13 @@ mkdir -p "$race/src"
 /usr/bin/git -C "$race/src" init -q -b feature
 /usr/bin/git -C "$race/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
 original=$(/usr/bin/git -C "$race/src" rev-parse HEAD)
+export original
 /usr/bin/git -C "$race/src" remote add origin "$race/dst"
 reset
-GIT_STUB_MOVE_BRANCH=1
+export GIT_STUB_MOVE_BRANCH=1
 check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
 rm -rf "$pair" "$map" "$race"
 
