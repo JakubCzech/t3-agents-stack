@@ -64,17 +64,7 @@ case ${args[$i]:-} in
       fi
     fi
     ;;
-  push)
-    if [[ " $* " == *" --dry-run "* && " $* " == *" --porcelain "* ]]; then
-      for arg in "$@"; do
-        if [[ $arg == *'^{commit}:'* ]]; then
-          printf '*\t%s\t[new branch]\n' "$arg"
-        fi
-      done
-      exit 0
-    fi
-    printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}"
-    ;;
+  push) printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}";;
 esac
 exit 0
 EOF
@@ -294,6 +284,64 @@ check "a nested branch ref is not updated when -- is after the remote" \
   '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin -- feature) 2>"$work/err" &&
    grep -q "would update" "$work/err" &&
    [ "$(/usr/bin/git -C "$aliasrepo/dst" rev-parse refs/heads/refs/heads/feature)" = "$alias_a" ]'
+reset
+check "no-verify does not skip the destination check" \
+  '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --no-verify origin feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   [ "$(/usr/bin/git -C "$aliasrepo/dst" rev-parse refs/heads/refs/heads/feature)" = "$alias_a" ]'
+conn=$(mktemp -d)
+/usr/bin/git -C "$conn" init -q --bare clean
+/usr/bin/git -C "$conn" init -q --bare nested
+mkdir -p "$conn/src"
+/usr/bin/git -C "$conn/src" init -q -b feature
+/usr/bin/git -C "$conn/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+conn_a=$(/usr/bin/git -C "$conn/src" rev-parse HEAD)
+/usr/bin/git -C "$conn/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+conn_b=$(/usr/bin/git -C "$conn/src" rev-parse HEAD)
+export conn_b
+/usr/bin/git -C "$conn/src" remote add origin "$conn/clean"
+/usr/bin/git -C "$conn/src" push -q "$conn/nested" "${conn_a}^{commit}:refs/heads/refs/heads/feature"
+cat >"$conn/receive-pack" <<EOF
+#!/bin/bash
+count_file='$conn/count'
+n=0
+[[ -f \$count_file ]] && n=\$(cat "\$count_file")
+n=\$((n + 1))
+printf '%s\n' "\$n" > "\$count_file"
+if [[ \$n -eq 1 ]]; then
+  exec /usr/bin/git receive-pack '$conn/clean'
+else
+  exec /usr/bin/git receive-pack '$conn/nested'
+fi
+EOF
+chmod +x "$conn/receive-pack"
+reset
+check "the destination is checked on the connection that updates" \
+  '(cd "$conn/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push --receive-pack="'"$conn/receive-pack"'" origin feature) &&
+   [ "$(cat "$conn/count")" = 1 ] &&
+   [ "$(/usr/bin/git -C "$conn/clean" rev-parse refs/heads/feature)" = "$conn_b" ] &&
+   [ "$(/usr/bin/git -C "$conn/nested" rev-parse refs/heads/refs/heads/feature)" = "$conn_a" ]'
+spoof=$(mktemp -d)
+/usr/bin/git -C "$spoof" init -q --bare empty
+/usr/bin/git -C "$spoof" init -q --bare nested
+mkdir -p "$spoof/src"
+/usr/bin/git -C "$spoof/src" init -q -b feature
+/usr/bin/git -C "$spoof/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+spoof_a=$(/usr/bin/git -C "$spoof/src" rev-parse HEAD)
+/usr/bin/git -C "$spoof/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+/usr/bin/git -C "$spoof/src" remote add origin "$spoof/empty"
+/usr/bin/git -C "$spoof/src" push -q "$spoof/nested" "${spoof_a}^{commit}:refs/heads/refs/heads/feature"
+cat >"$spoof/receive-pack" <<EOF
+#!/bin/bash
+exec /usr/bin/git receive-pack '$spoof/nested'
+EOF
+chmod +x "$spoof/receive-pack"
+reset
+check "a quiet push option value does not drop the receive-pack" \
+  '! (cd "$spoof/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -o -q --receive-pack="'"$spoof/receive-pack"'" origin feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   ! /usr/bin/git -C "$spoof/empty" show-ref --verify --quiet refs/heads/feature &&
+   [ "$(/usr/bin/git -C "$spoof/nested" rev-parse refs/heads/refs/heads/feature)" = "$spoof_a" ]'
 race=$(mktemp -d)
 /usr/bin/git -C "$race" init -q --bare dst
 mkdir -p "$race/src"
@@ -338,7 +386,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$race" "$tags" "$aliasrepo"
+rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$conn" "$spoof" "$race"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

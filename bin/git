@@ -19,48 +19,80 @@ if [[ $real -ef "$0" ]]; then
 fi
 
 # A SHA source does not set upstream. Record it ourselves when -u was asked for.
-# A fully qualified destination can still update refs/heads/refs/heads/<branch> when that
-# ref exists and refs/heads/<branch> does not. Dry-run shows the ref git actually chose.
+# Git resolves the destination while this push is already connected. A pre-push hook
+# sees that resolved ref and can reject it before anything is updated. A dry-run
+# beforehand is a different connection: the nested ref can appear in between.
 finish_push() {
-  local dry_out dry_status flag spec dest seen arg
-  # --quiet hides the porcelain list, and a flag after "--" becomes a refspec.
-  # --no-verify keeps this probe from running the project's pre-push hook.
-  local probe=("${args[@]:0:i+1}" --dry-run --porcelain --no-verify)
-  for arg in "${args[@]:i+1}"; do
-    if [[ $arg == --quiet || $arg == -q ]]; then
-      continue
+  local hookdir orig_hook hooks_path top run_user_hook cmd opt k status
+  hookdir=$(mktemp -d)
+  orig_hook=""
+  hooks_path=$("$real" "${globals[@]}" config --get core.hooksPath 2>/dev/null || true)
+  if [[ -n $hooks_path ]]; then
+    if [[ $hooks_path != /* ]]; then
+      top=$("$real" "${globals[@]}" rev-parse --show-toplevel 2>/dev/null || true)
+      hooks_path=${top}/${hooks_path}
     fi
-    probe+=("$arg")
-  done
-  set +e
-  dry_out=$("$real" -c color.ui=never "${probe[@]}")
-  dry_status=$?
-  set -e
-  seen=0
-  while IFS=$'\t' read -r flag spec _; do
-    case $flag in
-      '*'|+|-|'='|!|' ') ;;
-      *) continue ;;
-    esac
-    seen=1
-    dest=${spec#*:}
-    if [[ $dest != "$branch_ref" ]]; then
-      echo "git-push-wrapper: this push would update ${dest}, not ${branch_ref}. Not pushing." >&2
-      exit 1
-    fi
-  done <<< "$dry_out"
-  if [[ $seen -eq 0 || $dry_status -ne 0 ]]; then
-    echo "git-push-wrapper: the push would not update ${branch_ref}. Not pushing." >&2
+    orig_hook=${hooks_path}/pre-push
+  else
+    orig_hook=$("$real" "${globals[@]}" rev-parse --path-format=absolute --git-path hooks/pre-push 2>/dev/null || true)
+  fi
+  cat >"${hookdir}/pre-push" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+expected=${GIT_PUSH_WRAPPER_EXPECT_REF:?}
+input=$(cat)
+while IFS=' ' read -r _local_ref _local_sha remote_ref _remote_sha; do
+  [[ -n ${remote_ref:-} ]] || continue
+  if [[ $remote_ref != "$expected" ]]; then
+    echo "git-push-wrapper: this push would update ${remote_ref}, not ${expected}. Not pushing." >&2
     exit 1
   fi
-  if [[ $set_upstream -eq 0 ]]; then
-    exec "$real" "${args[@]}"
-  fi
+done <<< "$input"
+if [[ ${GIT_PUSH_WRAPPER_RUN_USER_HOOK:-} == 1 && -n ${GIT_PUSH_WRAPPER_ORIG_HOOK:-} && -x ${GIT_PUSH_WRAPPER_ORIG_HOOK} ]]; then
+  printf '%s' "$input" | "${GIT_PUSH_WRAPPER_ORIG_HOOK}" "$@"
+fi
+EOF
+  chmod +x "${hookdir}/pre-push"
+  # Immediately before push, so an earlier -c core.hooksPath does not win.
+  cmd=("${args[@]:0:i}" -c "core.hooksPath=${hookdir}" "${args[@]:i}")
+  # Drop a --no-verify flag so this hook still runs. A value of -o is not a flag.
+  run_user_hook=1
+  local final=("${cmd[@]:0:i+3}")
+  k=$((i + 3))
+  while [[ $k -lt ${#cmd[@]} ]]; do
+    opt=${cmd[$k]}
+    case $opt in
+      --)
+        final+=("${cmd[@]:k}")
+        break
+        ;;
+      --no-verify)
+        run_user_hook=0
+        k=$((k + 1))
+        ;;
+      --repo|--receive-pack|--exec|--push-option|-o|--recurse-submodules)
+        final+=("$opt")
+        k=$((k + 1))
+        if [[ $k -lt ${#cmd[@]} ]]; then
+          final+=("${cmd[$k]}")
+          k=$((k + 1))
+        fi
+        ;;
+      *)
+        final+=("$opt")
+        k=$((k + 1))
+        ;;
+    esac
+  done
+  export GIT_PUSH_WRAPPER_EXPECT_REF=$branch_ref
+  export GIT_PUSH_WRAPPER_RUN_USER_HOOK=$run_user_hook
+  export GIT_PUSH_WRAPPER_ORIG_HOOK=$orig_hook
   set +e
-  "$real" "${args[@]}"
-  local status=$?
+  "$real" "${final[@]}"
+  status=$?
   set -e
-  if [[ $status -eq 0 ]]; then
+  rm -rf "$hookdir"
+  if [[ $status -eq 0 && $set_upstream -eq 1 ]]; then
     "$real" "${globals[@]}" config "branch.${branch}.remote" "$remote"
     "$real" "${globals[@]}" config "branch.${branch}.merge" "$branch_ref"
   fi
