@@ -79,7 +79,7 @@ fi
 settings=${AGENTS_CLAUDE_SETTINGS:-/etc/agents-claude/settings.json}
 [[ $settings = /* ]] || settings=$PWD/$settings
 dest=$home/.claude/settings.json
-if [[ ! -d ${settings%/*} ]]; then
+if [[ ! -d $(dirname -- "$settings") ]]; then
   warn "$settings is not mounted; Claude settings not linked"
 elif [[ -L $dest && $(readlink -- "$dest") == "$settings" ]]; then
   :

@@ -81,11 +81,11 @@ while [[ $k -lt ${#push_args[@]} ]]; do
     --all|--mirror|--tags|--follow-tags|--prune|--delete|-d)
       blocked=$opt
       ;;
-    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--signed|--recurse-submodules|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
       ;;
     --force-with-lease=*|--recurse-submodules=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
       ;;
-    --repo|--receive-pack|--exec|--push-option|-o)
+    --repo|--receive-pack|--exec|--push-option|-o|--recurse-submodules)
       if [[ $((k + 1)) -ge ${#push_args[@]} ]]; then
         echo "git-push-wrapper: missing value for $opt" >&2
         exit 1

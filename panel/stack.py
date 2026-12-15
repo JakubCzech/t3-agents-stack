@@ -296,7 +296,7 @@ def rollback(target, stage):
         previous_id = previous[0] if previous else ""
     except OperationError:
         previous_id = ""
-    selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", "agents")
+    selected = command("./agentctl", target, "ps", "--all", "--quiet", "--no-trunc", "agents")
     if previous_id and previous_id not in selected.splitlines():
         raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera.")
     stage("Odtwarzanie poprzedniego obrazu")

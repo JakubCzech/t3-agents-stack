@@ -274,6 +274,12 @@ class Operations(unittest.TestCase):
 
         sample(10)
         self.assertEqual(panel.status["diskAlert"], {"threshold": 80, "above": False})
+        panel.disk_alert = 5
+        sample(10)
+        self.assertTrue(panel.status["diskAlert"]["above"])
+        panel.disk_alert = 80
+        sample(10)
+        self.assertFalse(panel.status["diskAlert"]["above"])
         sample(80)
         sample(95)
         with jobs.db() as db:
@@ -331,6 +337,8 @@ class Operations(unittest.TestCase):
         update = next(item for item in calls if item[0][:3] == ("./agentctl", "work", "up"))
         self.assertEqual(update[1]["IMAGE"], "arendai-rollback/agents-work:previous")
         self.assertIn("--no-build", update[0])
+        ps = next(args for args, _env in calls if args[0] == "./agentctl" and "ps" in args)
+        self.assertIn("--all", ps)
         self.assertNotIn("--pull always", " ".join(update[0]))
         self.assertFalse(any(args[0] == "git" for args, _env in calls))
 
@@ -343,6 +351,18 @@ class Operations(unittest.TestCase):
                 return "other"
             return ""
 
+        def stopped(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "stopped-id"
+            if "ps" in args:
+                return "" if "--all" not in args else "stopped-id"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=stopped):
+            stack.rollback("work", lambda _stage: None)
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
                 patch.object(stack, "command", side_effect=wrong):
             with self.assertRaisesRegex(stack.OperationError, "Compose"):
