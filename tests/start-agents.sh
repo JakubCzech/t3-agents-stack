@@ -11,11 +11,10 @@ ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
-mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review" "$work/claude"
+mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review"
 echo "rules v1" >"$work/rules/AGENTS.md"
 echo "skill v1" >"$work/skills/pr-review/SKILL.md"
-echo '{"permissions":{"deny":["Read(./.env)"]}}' >"$work/claude/settings.json"
-export AGENTS_SKILLS=$work/skills AGENTS_CLAUDE_SETTINGS=$work/claude/settings.json
+export AGENTS_SKILLS=$work/skills
 run() { HOME=$work/home AGENTS_RULES=$work/rules/AGENTS.md "$script" "$@" >"$work/out" 2>&1; }
 home=$work/home
 
@@ -29,8 +28,6 @@ check "links the review skill for Claude, Codex and Antigravity" \
   '[ "$(readlink "$home/.claude/skills/pr-review")" = "$work/skills/pr-review" ] &&
    [ "$(readlink "$home/.agents/skills/pr-review")" = "$work/skills/pr-review" ] &&
    [ "$(readlink "$home/.gemini/antigravity-cli/skills/pr-review")" = "$work/skills/pr-review" ]'
-check "links Claude settings only when the file is absent" \
-  '[ "$(readlink "$home/.claude/settings.json")" = "$work/claude/settings.json" ]'
 check "git on PATH is the push wrapper" \
   'run sh -c "command -v git" && grep -qx "$here/bin/git" "$work/out"'
 mkdir -p "$home/.claude/skills/synced/b/docx"
@@ -53,12 +50,6 @@ check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
 check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
-rm "$home/.claude/settings.json" && echo mine >"$home/.claude/settings.json"
-check "an existing Claude settings file is left in place" \
-  'run true && [ ! -L "$home/.claude/settings.json" ] && grep -qx mine "$home/.claude/settings.json" && grep -q "leaving existing" "$work/out"'
-rm "$home/.claude/settings.json"
-check "Claude settings are linked again once the local file is gone" \
-  'run true && [ "$(readlink "$home/.claude/settings.json")" = "$work/claude/settings.json" ]'
 rm "$home/.claude/skills/pr-review" && mkdir -p "$home/.claude/skills/pr-review/local"
 check "a directory at the skill path stops startup" \
   '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/pr-review/local" ]'

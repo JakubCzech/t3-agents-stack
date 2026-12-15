@@ -6,8 +6,8 @@
   Antigravity CLI 1.5.31, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
 - Move the pull-request procedure into `skills/pr-review` and keep the push gate in `rules/AGENTS.md`.
 - Run `pr-review` before `git push` of the current branch inside an agents container.
-- Add `AGENTS.md` for this repository, a browser check for visible UI changes, and Claude deny
-  rules for `.env` files when the instance has no settings file yet.
+- Add `AGENTS.md` for this repository, a browser check for visible UI changes, and Claude managed
+  deny rules for `.env` files.
 - Send one Web Push when VPS disk usage crosses `AGENTS_DISK_ALERT`, and let the panel recreate
   one instance from its saved rollback image.
 

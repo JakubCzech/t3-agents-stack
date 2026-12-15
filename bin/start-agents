@@ -8,11 +8,12 @@
 #   ~/.claude/skills/pr-review                  -> /etc/agents-skills/pr-review
 #   ~/.agents/skills/pr-review                  -> /etc/agents-skills/pr-review
 #   ~/.gemini/antigravity-cli/skills/pr-review  -> /etc/agents-skills/pr-review
-#   ~/.claude/settings.json                     -> /etc/agents-claude/settings.json (only when absent)
 #   ~/.agents/skills/synced                     -> ~/.claude/skills/synced
+# Claude deny rules are not linked here. Compose mounts them at /etc/claude-code/managed-settings.json,
+# which Claude Code reads without taking the place of ~/.claude/settings.json.
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
-# is left alone. Rule links and the review skill are required. The synced skills link is optional. An existing
-# Claude settings file is left in place. When this directory contains git, it is placed first on PATH.
+# is left alone. Rule links and the review skill are required. The synced skills link is optional.
+# When this directory contains git, it is placed first on PATH.
 set -uo pipefail
 
 rules=${AGENTS_RULES:-/etc/agents-rules/AGENTS.md}
@@ -75,19 +76,6 @@ else
               "$home/.gemini/antigravity-cli/skills/pr-review"; do
     link "$skill" "$path" || exit 1
   done
-fi
-settings=${AGENTS_CLAUDE_SETTINGS:-/etc/agents-claude/settings.json}
-[[ $settings = /* ]] || settings=$PWD/$settings
-dest=$home/.claude/settings.json
-if [[ ! -d $(dirname -- "$settings") ]]; then
-  warn "$settings is not mounted; Claude settings not linked"
-elif [[ -L $dest && $(readlink -- "$dest") == "$settings" ]]; then
-  :
-elif [[ -e $dest || -L $dest ]]; then
-  warn "leaving existing $dest in place"
-else
-  [[ -f $settings && -r $settings ]] || { warn "$settings is missing or unreadable"; exit 1; }
-  ln -sfn "$settings" "$dest" || { warn "cannot link $dest to $settings"; exit 1; }
 fi
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
 wrapper_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

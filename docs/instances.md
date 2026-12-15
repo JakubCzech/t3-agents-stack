@@ -75,13 +75,14 @@ produces a warning and T3 starts. The repository skill `skills/pr-review` is mou
 `~/.gemini/antigravity-cli/skills/pr-review`. A missing skill file or a directory already at one of those
 paths stops T3. Antigravity's loader for that path is the one named in this guide; it has not been executed here.
 
-`claude/settings.json` denies Claude reads of `.env`, `.env.*` and `secrets/**`. It is linked to
-`~/.claude/settings.json` only when that file is absent. An existing settings file is left in place.
-Replacing the link with a regular file stops later updates of the deny list until the file is removed
-and the container starts again. A `Read` deny does not stop a script that opens the file, and Codex,
-Copilot, Grok and `agy` do not read it. An instance that has not been recreated yet does not have the
-skills or Claude settings mounts. It warns and still starts T3; recreate it to link them. A mount that
-exists without `skills/pr-review/SKILL.md` stops startup.
+`claude/managed-settings.json` is mounted read-only at `/etc/claude-code/managed-settings.json`.
+Claude Code reads that managed file in addition to `~/.claude/settings.json`, which stays a normal
+writable file. The managed file denies reads of `.env`, `.env.*` and `secrets/**`. A `Read` deny does
+not stop a script that opens the file, and Codex, Copilot, Grok and `agy` do not read it. An instance
+that has not been recreated yet does not have the skills mount or this managed file. It warns about the
+skill and still starts T3; recreate it to pick both up. The shared rules file itself updates on the
+next read after `git pull`, before that recreate. A mount that exists without `skills/pr-review/SKILL.md`
+stops startup.
 
 `/usr/local/lib/agents` is first on `PATH`, including for `./agentctl <name> exec`, so `bin/git` is ahead of
 `/usr/bin/git`. Pushing the current branch runs `pr-review` and continues

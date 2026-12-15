@@ -57,10 +57,10 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # Claude deny rules. Linked only when the home volume has no settings file yet.
+      # Claude Code managed settings. Deny rules apply beside ~/.claude/settings.json, which stays writable.
       - type: bind
         source: ./claude
-        target: /etc/agents-claude
+        target: /etc/claude-code
         read_only: true
         bind:
           create_host_path: false

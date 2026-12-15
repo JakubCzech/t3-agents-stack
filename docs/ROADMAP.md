@@ -11,7 +11,7 @@ Use this roadmap to propose and track future features.
 | `git` push wrapper | A forgotten `pr-review` blocks a branch push inside the container. Project hooks stay in place. | Delivered |
 | Repository `AGENTS.md` | An agent editing this tree sees `tests/run.sh` and the pin and secret rules. | Delivered |
 | Browser check | A user-visible web change is exercised in a browser. | Delivered |
-| Claude dotenv deny | A new home volume denies Claude reads of `.env` and `secrets/**`. | Delivered |
+| Claude dotenv deny | Managed settings deny Claude reads of `.env` and `secrets/**` without replacing user settings. | Delivered |
 | Disk alert | A subscribed phone is notified once when VPS disk usage crosses the threshold. | Delivered |
 | Panel image restore | **Przywróć obraz** recreates one instance from `arendai-rollback/<container>:previous`. | Delivered |
 | Release record | One release-notes file, a changelog section for 2026-12-14, and this roadmap. | Delivered |
