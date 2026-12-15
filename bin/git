@@ -238,8 +238,9 @@ if [[ $head_ref != "$branch_ref" || $head_sha != "$reviewed" ]]; then
 fi
 # ^{commit} keeps git from treating the SHA as a ref name.
 # push.followTags would also send reachable annotated tags. The review named one branch.
+# The flag has to precede a user "--", or git treats it as another refspec.
 args[spec_at]="${reviewed}^{commit}:${branch_ref}"
-args+=(--no-follow-tags)
+args=("${args[@]:0:i+1}" --no-follow-tags "${args[@]:i+1}")
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$

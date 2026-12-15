@@ -181,6 +181,12 @@ reset
 check "a full refspec of the current branch is pushed after approval" \
   '"$wrapper" push origin refs/heads/feature:refs/heads/feature && [ -s "$REVIEW_LOG" ] && [ -s "$GIT_STUB_PUSH" ]'
 reset
+check "no-follow-tags stays in front of --" \
+  '"$wrapper" push -- origin feature && grep -F -q -- "push --no-follow-tags -- origin 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+reset
+check "no-follow-tags stays in front of a later --" \
+  '"$wrapper" push origin -- feature && grep -F -q -- "push --no-follow-tags origin -- 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+reset
 check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
 reset
@@ -242,6 +248,11 @@ mkdir -p "$tags/src"
 reset
 check "push.followTags does not publish an annotated tag" \
   '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
+   ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
+reset
+check "a push after -- still runs and does not follow tags" \
+  '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -- origin feature) &&
    /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
    ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
 race=$(mktemp -d)
