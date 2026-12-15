@@ -19,7 +19,31 @@ if [[ $real -ef "$0" ]]; then
 fi
 
 # A SHA source does not set upstream. Record it ourselves when -u was asked for.
+# A fully qualified destination can still update refs/heads/refs/heads/<branch> when that
+# ref exists and refs/heads/<branch> does not. Dry-run shows the ref git actually chose.
 finish_push() {
+  local dry_out dry_status flag spec dest seen
+  set +e
+  dry_out=$("$real" -c color.ui=never "${args[@]:0:i+1}" --dry-run --porcelain "${args[@]:i+1}")
+  dry_status=$?
+  set -e
+  seen=0
+  while IFS=$'\t' read -r flag spec _; do
+    case $flag in
+      '*'|+|-|'='|!|' ') ;;
+      *) continue ;;
+    esac
+    seen=1
+    dest=${spec#*:}
+    if [[ $dest != "$branch_ref" ]]; then
+      echo "git-push-wrapper: this push would update ${dest}, not ${branch_ref}. Not pushing." >&2
+      exit 1
+    fi
+  done <<< "$dry_out"
+  if [[ $seen -eq 0 || $dry_status -ne 0 ]]; then
+    echo "git-push-wrapper: the push would not update ${branch_ref}. Not pushing." >&2
+    exit 1
+  fi
   if [[ $set_upstream -eq 0 ]]; then
     exec "$real" "${args[@]}"
   fi
@@ -27,7 +51,7 @@ finish_push() {
   "$real" "${args[@]}"
   local status=$?
   set -e
-    if [[ $status -eq 0 ]]; then
+  if [[ $status -eq 0 ]]; then
     "$real" "${globals[@]}" config "branch.${branch}.remote" "$remote"
     "$real" "${globals[@]}" config "branch.${branch}.merge" "$branch_ref"
   fi

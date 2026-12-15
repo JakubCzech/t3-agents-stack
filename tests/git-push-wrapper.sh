@@ -64,7 +64,17 @@ case ${args[$i]:-} in
       fi
     fi
     ;;
-  push) printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}";;
+  push)
+    if [[ " $* " == *" --dry-run "* && " $* " == *" --porcelain "* ]]; then
+      for arg in "$@"; do
+        if [[ $arg == *'^{commit}:'* ]]; then
+          printf '*\t%s\t[new branch]\n' "$arg"
+        fi
+      done
+      exit 0
+    fi
+    printf '%s\n' "$*" >> "${GIT_STUB_PUSH:?}"
+    ;;
 esac
 exit 0
 EOF
@@ -255,6 +265,26 @@ check "a push after -- still runs and does not follow tags" \
   '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -- origin feature) &&
    /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
    ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
+aliasrepo=$(mktemp -d)
+/usr/bin/git -C "$aliasrepo" init -q --bare dst
+mkdir -p "$aliasrepo/src"
+/usr/bin/git -C "$aliasrepo/src" init -q -b feature
+/usr/bin/git -C "$aliasrepo/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+/usr/bin/git -C "$aliasrepo/src" remote add origin "$aliasrepo/dst"
+alias_a=$(/usr/bin/git -C "$aliasrepo/src" rev-parse HEAD)
+/usr/bin/git -C "$aliasrepo/src" push -q origin "${alias_a}^{commit}:refs/heads/refs/heads/feature"
+/usr/bin/git -C "$aliasrepo/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+reset
+check "a nested branch ref is not updated in place of the branch" \
+  '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push -- origin feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   ! /usr/bin/git -C "$aliasrepo/dst" show-ref --verify --quiet refs/heads/feature &&
+   [ "$(/usr/bin/git -C "$aliasrepo/dst" rev-parse refs/heads/refs/heads/feature)" = "$alias_a" ]'
+reset
+check "a nested branch ref is not updated when -- is after the remote" \
+  '! (cd "$aliasrepo/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin -- feature) 2>"$work/err" &&
+   grep -q "would update" "$work/err" &&
+   [ "$(/usr/bin/git -C "$aliasrepo/dst" rev-parse refs/heads/refs/heads/feature)" = "$alias_a" ]'
 race=$(mktemp -d)
 /usr/bin/git -C "$race" init -q --bare dst
 mkdir -p "$race/src"
@@ -284,7 +314,7 @@ check "two review headers do not push" \
    grep -q "exactly one" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "a header that repeats a commit id around another does not push" \
-  '! GIT_STUB_HEADER="Recenzja stub względem origin/main, commit aaaaaaaaaaaa, iteracja 1, commit bbbbbbbbbbbb, iteracja 1, commit 0123456789ab, iteracja 1, tryb pełny" "$wrapper" push origin feature 2>"$work/err" &&
+  '! GIT_STUB_HEADER="Recenzja stub względem origin/main, commit 0123456789ab, iteracja 1, commit bbbbbbbbbbbb, iteracja 1, commit 0123456789ab, iteracja 1, tryb pełny" "$wrapper" push origin feature 2>"$work/err" &&
    grep -q "exactly one" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an incremental review header is accepted" \
@@ -299,7 +329,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$race" "$tags"
+rm -rf "$pair" "$map" "$race" "$tags" "$aliasrepo"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
