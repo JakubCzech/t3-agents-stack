@@ -182,10 +182,18 @@ check "a full refspec of the current branch is pushed after approval" \
   '"$wrapper" push origin refs/heads/feature:refs/heads/feature && [ -s "$REVIEW_LOG" ] && [ -s "$GIT_STUB_PUSH" ]'
 reset
 check "no-follow-tags stays in front of --" \
-  '"$wrapper" push -- origin feature && grep -F -q -- "push --no-follow-tags -- origin 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" push -- origin feature && grep -F -q -- "push --no-follow-tags --recurse-submodules=no -- origin 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
 reset
 check "no-follow-tags stays in front of a later --" \
-  '"$wrapper" push origin -- feature && grep -F -q -- "push --no-follow-tags origin -- 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" push origin -- feature && grep -F -q -- "push --no-follow-tags --recurse-submodules=no origin -- 0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+reset
+check "an on-demand submodule push is refused" \
+  '! "$wrapper" push --recurse-submodules=on-demand origin feature 2>"$work/err" &&
+   grep -q "submodule push is not reviewed" "$work/err" && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "an on-demand submodule push with a separate value is refused" \
+  '! "$wrapper" push --recurse-submodules on-demand origin feature 2>"$work/err" &&
+   grep -q "submodule push is not reviewed" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
@@ -328,6 +336,33 @@ check "a relative TMPDIR does not skip the destination check" \
    ! /usr/bin/git -C "$rel/dst" show-ref --verify --quiet refs/heads/feature &&
    [ "$(/usr/bin/git -C "$rel/dst" rev-parse refs/heads/refs/heads/feature)" = "$rel_a" ]'
 reset
+mods=$(mktemp -d)
+mkdir -p "$mods/sub/src" "$mods/super/src"
+/usr/bin/git -C "$mods/sub" init -q --bare -b feature dst
+/usr/bin/git -C "$mods/super" init -q --bare -b feature dst
+/usr/bin/git -C "$mods/sub/src" init -q -b feature
+/usr/bin/git -C "$mods/sub/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m A
+/usr/bin/git -C "$mods/sub/src" remote add origin "$mods/sub/dst"
+/usr/bin/git -C "$mods/sub/src" push -q origin feature
+/usr/bin/git -C "$mods/super/src" init -q -b feature
+/usr/bin/git -C "$mods/super/src" -c protocol.file.allow=always submodule add -q "$mods/sub/dst" sub
+/usr/bin/git -C "$mods/super/src" -c user.email=a@example.com -c user.name=a commit -q -m superA
+/usr/bin/git -C "$mods/super/src" remote add origin "$mods/super/dst"
+/usr/bin/git -C "$mods/super/src" -c protocol.file.allow=always push -q origin feature
+/usr/bin/git -C "$mods/sub/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
+mods_b=$(/usr/bin/git -C "$mods/sub/src" rev-parse HEAD)
+/usr/bin/git -C "$mods/super/src/sub" fetch -q "$mods/sub/src" feature
+/usr/bin/git -C "$mods/super/src/sub" checkout -q -B feature "$mods_b"
+/usr/bin/git -C "$mods/super/src" add sub
+/usr/bin/git -C "$mods/super/src" -c user.email=a@example.com -c user.name=a commit -q -m superB
+super_b=$(/usr/bin/git -C "$mods/super/src" rev-parse HEAD)
+/usr/bin/git -C "$mods/super/src" config push.recurseSubmodules on-demand
+export mods_b super_b
+reset
+check "recurseSubmodules on-demand does not publish the submodule" \
+  '(cd "$mods/super/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" -c protocol.file.allow=always push origin feature) &&
+   [ "$(/usr/bin/git -C "$mods/super/dst" rev-parse refs/heads/feature)" = "$super_b" ] &&
+   [ "$(/usr/bin/git -C "$mods/sub/dst" rev-parse refs/heads/feature)" != "$mods_b" ]'
 check "a relative TMPDIR in a subdirectory does not skip the destination check" \
   '! (cd "$rel/src/sub" && TMPDIR=. GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) 2>"$work/err" &&
    grep -q "would update" "$work/err" &&
@@ -433,7 +468,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$hookrepo" "$rel" "$conn" "$spoof" "$race"
+rm -rf "$pair" "$map" "$tags" "$aliasrepo" "$hookrepo" "$rel" "$mods" "$conn" "$spoof" "$race"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

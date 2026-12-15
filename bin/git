@@ -172,11 +172,34 @@ while [[ $k -lt ${#push_args[@]} ]]; do
     --set-upstream|-u)
       set_upstream=1
       ;;
-    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--no-recurse-submodules|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
       ;;
-    --force-with-lease=*|--recurse-submodules=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
+    --recurse-submodules=*)
+      case ${opt#--recurse-submodules=} in
+        no|check) ;;
+        *)
+          echo "git-push-wrapper: refusing $opt; a submodule push is not reviewed" >&2
+          exit 1
+          ;;
+      esac
       ;;
-    --repo|--receive-pack|--exec|--push-option|-o|--recurse-submodules)
+    --force-with-lease=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
+      ;;
+    --recurse-submodules)
+      if [[ $((k + 1)) -ge ${#push_args[@]} ]]; then
+        echo "git-push-wrapper: missing value for $opt" >&2
+        exit 1
+      fi
+      case ${push_args[$((k + 1))]} in
+        no|check) ;;
+        *)
+          echo "git-push-wrapper: refusing $opt ${push_args[$((k + 1))]}; a submodule push is not reviewed" >&2
+          exit 1
+          ;;
+      esac
+      k=$((k + 1))
+      ;;
+    --repo|--receive-pack|--exec|--push-option|-o)
       if [[ $((k + 1)) -ge ${#push_args[@]} ]]; then
         echo "git-push-wrapper: missing value for $opt" >&2
         exit 1
@@ -307,9 +330,10 @@ if [[ $head_ref != "$branch_ref" || $head_sha != "$reviewed" ]]; then
 fi
 # ^{commit} keeps git from treating the SHA as a ref name.
 # push.followTags would also send reachable annotated tags. The review named one branch.
-# The flag has to precede a user "--", or git treats it as another refspec.
+# push.recurseSubmodules would publish submodule commits this review did not name.
+# Both flags have to precede a user "--", or git treats them as refspecs.
 args[spec_at]="${reviewed}^{commit}:${branch_ref}"
-args=("${args[@]:0:i+1}" --no-follow-tags "${args[@]:i+1}")
+args=("${args[@]:0:i+1}" --no-follow-tags --recurse-submodules=no "${args[@]:i+1}")
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
