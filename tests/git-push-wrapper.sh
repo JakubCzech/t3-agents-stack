@@ -80,7 +80,11 @@ elif [[ -f ${GIT_STUB_HEAD_FILE:-} ]]; then
 elif sha=$(/usr/bin/git rev-parse --verify HEAD 2>/dev/null); then
   report_sha=$sha
 fi
-printf 'Recenzja stub względem origin/main, commit %s, iteracja 1, tryb %s\n' "${report_sha:0:12}" "${GIT_STUB_REVIEW_MODE:-pełny}"
+if [[ -n ${GIT_STUB_HEADER:-} ]]; then
+  printf '%s\n' "$GIT_STUB_HEADER"
+else
+  printf 'Recenzja stub względem origin/main, commit %s, iteracja 1, tryb %s\n' "${report_sha:0:12}" "${GIT_STUB_REVIEW_MODE:-pełny}"
+fi
 if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
   printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
 fi
@@ -104,7 +108,7 @@ reset() {
   REVIEW_CODE=0
   rm -f "$HOME/.config/agents/push-once"
   unset GIT_STUB_ADVANCE GIT_STUB_MOVE_BRANCH GIT_STUB_REPORT_SHA \
-    GIT_STUB_BRANCH_SHA GIT_STUB_SWITCH_REF GIT_STUB_HEAD_SHA GIT_STUB_REVIEW_MODE
+    GIT_STUB_BRANCH_SHA GIT_STUB_SWITCH_REF GIT_STUB_HEAD_SHA GIT_STUB_REVIEW_MODE GIT_STUB_HEADER
   rm -f "$GIT_STUB_ROOT/switched"
 }
 
@@ -113,7 +117,7 @@ check "status does not run a review" \
   '"$wrapper" status && [ ! -s "$REVIEW_LOG" ] && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
 check "an approved push of HEAD runs pr-review and then git" \
-  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -F -q "0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH"'
+  '"$wrapper" -C "$work/repo" push -u origin HEAD && grep -qx review "$REVIEW_LOG" && grep -qx "context $GIT_STUB_ROOT" "$REVIEW_LOG" && grep -F -q "0123456789abcdef0123456789abcdef01234567^{commit}:refs/heads/feature" "$GIT_STUB_PUSH" && grep -F -q -- "--no-follow-tags" "$GIT_STUB_PUSH"'
 reset
 REVIEW_BODY=$'notes\nVERDICT: REQUEST_CHANGES'
 REVIEW_CODE=1
@@ -227,6 +231,19 @@ check "a configured push refspec cannot retarget the branch" \
   '(cd "$map/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/feature &&
    ! /usr/bin/git -C "$map/dst" show-ref --verify --quiet refs/heads/main'
+tags=$(mktemp -d)
+/usr/bin/git -C "$tags" init -q --bare dst
+mkdir -p "$tags/src"
+/usr/bin/git -C "$tags/src" init -q -b feature
+/usr/bin/git -C "$tags/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m a
+/usr/bin/git -C "$tags/src" -c user.email=a@example.com -c user.name=a tag -a v1 -m v1
+/usr/bin/git -C "$tags/src" remote add origin "$tags/dst"
+/usr/bin/git -C "$tags/src" config push.followTags true
+reset
+check "push.followTags does not publish an annotated tag" \
+  '(cd "$tags/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
+   /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/heads/feature &&
+   ! /usr/bin/git -C "$tags/dst" show-ref --verify --quiet refs/tags/v1'
 race=$(mktemp -d)
 /usr/bin/git -C "$race" init -q --bare dst
 mkdir -p "$race/src"
@@ -255,6 +272,10 @@ check "two review headers do not push" \
   '! "$wrapper" push origin feature 2>"$work/err" &&
    grep -q "exactly one" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
+check "a header that repeats a commit id around another does not push" \
+  '! GIT_STUB_HEADER="Recenzja stub względem origin/main, commit aaaaaaaaaaaa, iteracja 1, commit bbbbbbbbbbbb, iteracja 1, commit 0123456789ab, iteracja 1, tryb pełny" "$wrapper" push origin feature 2>"$work/err" &&
+   grep -q "exactly one" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
 check "an incremental review header is accepted" \
   'GIT_STUB_REVIEW_MODE=przyrostowy "$wrapper" push origin feature && [ -s "$GIT_STUB_PUSH" ]'
 reset
@@ -267,7 +288,7 @@ check "a branch moved during review does not push the new commit" \
   '(cd "$race/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) &&
    [ "$(/usr/bin/git -C "$race/src" rev-parse refs/heads/feature)" != "$original" ] &&
    [ "$(/usr/bin/git -C "$race/dst" rev-parse refs/heads/feature)" = "$original" ]'
-rm -rf "$pair" "$map" "$race"
+rm -rf "$pair" "$map" "$race" "$tags"
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"

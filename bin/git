@@ -237,7 +237,9 @@ if [[ $head_ref != "$branch_ref" || $head_sha != "$reviewed" ]]; then
   exit 1
 fi
 # ^{commit} keeps git from treating the SHA as a ref name.
+# push.followTags would also send reachable annotated tags. The review named one branch.
 args[spec_at]="${reviewed}^{commit}:${branch_ref}"
+args+=(--no-follow-tags)
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$
@@ -284,8 +286,14 @@ reported=""
 if [[ $header =~ ^Recenzja\ .+\ względem\ origin/.+,\ commit\ ([0-9a-f]{12}),\ iteracja\ [^,]+,\ tryb\ (pełny|przyrostowy)$ ]]; then
   reported=${BASH_REMATCH[1]}
 fi
-prefix=${header%%", commit ${reported}, iteracja "*}
-if [[ -z $reported || $prefix =~ ,\ commit\ [0-9a-f]{12}, ]]; then
+# Count every id in the line. Removing the longest suffix hides an id that sits between two copies of another.
+mark_count=0
+rest=$header
+while [[ $rest =~ ,\ commit\ ([0-9a-f]{12}), ]]; do
+  mark_count=$((mark_count + 1))
+  rest=${rest#*", commit ${BASH_REMATCH[1]},"}
+done
+if [[ -z $reported || $mark_count -ne 1 ]]; then
   echo "git-push-wrapper: pr-review did not name exactly one commit. Not pushing." >&2
   exit 1
 fi
