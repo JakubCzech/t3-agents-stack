@@ -1,10 +1,24 @@
 # Release notes
 
-## Next release · Panel operations
+## Unreleased
 
-This release extends the VPN panel shipped in PRs 24 and 25. Operators can leave a T3 update
-waiting on the host, compare deployed and available builds, inspect an hour of resource usage,
-and opt into job notifications. Existing HTTP clients can still submit an immediate update.
+This change pins the current agent CLIs and toolchain, moves the review procedure into a skill, runs `pr-review` before `git push` inside an instance, and adds a disk alert plus a one-instance image restore to the panel.
+
+### Upgrade an existing host
+
+1. Finish or cancel panel jobs. Stop the panel with `systemctl --user stop agents-panel`.
+2. In the clean deployment checkout, fast-forward `main` after this change is merged.
+3. Rebuild the shared image and recreate each instance so the new mounts and `PATH` are applied: `./agentctl <name> up -d --build` for the first, then `./agentctl <name> up -d` for the others. Running sessions stop. Logins and projects stay on their volumes.
+4. Start the panel. To change the disk alert, set `AGENTS_DISK_ALERT` in the service environment (default 90, `0` disables the push). Subscribed phones keep their existing VAPID key.
+5. From inside a test instance, push a feature branch and confirm `pr-review` runs before the push. On the phone, confirm **Przywróć obraz** stays disabled until a rollback tag exists.
+
+### Rollback
+
+The panel button restores one container image and leaves the checkout and `agents:latest` alone. To return the panel service itself, restore the previous deployment commit and state backup as in the 2026-12-14 notes below.
+
+## v2026.12.14 · Panel operations
+
+The previously untagged main revision is [573812f](https://github.com/JakubCzech/t3-agents-stack/commit/573812fe39d6d2428f22cf274678f0b7c97299c7). Tag that commit `v2026.12.14`. It extends the VPN panel from PRs 24 and 25: operators can leave a T3 update waiting on the host, compare deployed and available builds, inspect an hour of resource usage, and opt into job notifications. Existing HTTP clients can still submit an immediate update.
 
 ### Upgrade an existing host
 
@@ -44,7 +58,7 @@ container image is a separate operation. [Rollback after a panel update](panel.m
 
 ## Previous release · iPhone Home Screen panel
 
-The untagged main revision of 2026-12-13 introduced standalone launch from the web manifest and direct HTTPS. [PR #25](https://github.com/JakubCzech/t3-agents-stack/pull/25) · [bb1638dd](https://github.com/JakubCzech/t3-agents-stack/commit/bb1638dd9674778878030f2bbad12fc815e01b44)
+The main revision of 2026-12-13 introduced standalone launch from the web manifest and direct HTTPS. [PR #25](https://github.com/JakubCzech/t3-agents-stack/pull/25) · [bb1638dd](https://github.com/JakubCzech/t3-agents-stack/commit/bb1638dd9674778878030f2bbad12fc815e01b44)
 
 ### Upgrade verification
 

@@ -31,8 +31,9 @@ for the VPN firewall, CLI logins and per-instance settings.
 ## VPN operations panel
 
 From your phone, check active tasks, instance CPU and RAM, disk space on the VPS, and the last
-hour of usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update, or
-open and update pr-review. The iPhone app can send a notification when a job finishes.
+hour of usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
+restore one instance from its saved image, or open and update pr-review. The iPhone app can send a notification when a job
+finishes or when VPS disk usage crosses its threshold.
 
 After [host setup](docs/panel.md#set-up-the-host), open `http://10.8.0.1:8780` over WireGuard.
 For the Home Screen app and notifications, use the [HTTPS setup](docs/panel.md#install-on-iphone)
@@ -45,7 +46,13 @@ review history. [Reviewer setup and remote review](docs/reviewer.md)
 
 ## Agent rules
 
-The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). [Mounts and instance overrides](docs/instances.md#agent-rules)
+The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). The review procedure is
+[skills/pr-review/SKILL.md](skills/pr-review/SKILL.md). Work on this repository also reads
+[AGENTS.md](AGENTS.md). [Mounts and instance overrides](docs/instances.md#agent-rules)
+
+Inside an instance, `git push` of the current branch runs `pr-review` first. The wrapper is a check
+against a forgotten rule, not a sandbox: `/usr/bin/git push` skips it. The operator escape and the
+Claude `.env` deny rule are described with the [agent rules](docs/instances.md#agent-rules).
 
 ## Private package index
 
