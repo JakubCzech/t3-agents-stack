@@ -153,6 +153,7 @@ positionals=()
 dry=0
 blocked=""
 set_upstream=0
+user_recurse=0
 spec_at=-1
 positional_count=0
 k=0
@@ -172,11 +173,14 @@ while [[ $k -lt ${#push_args[@]} ]]; do
     --set-upstream|-u)
       set_upstream=1
       ;;
-    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--no-recurse-submodules|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--thin|--no-thin|--signed|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+      ;;
+    --no-recurse-submodules)
+      user_recurse=1
       ;;
     --recurse-submodules=*)
       case ${opt#--recurse-submodules=} in
-        no|check) ;;
+        no|check) user_recurse=1 ;;
         *)
           echo "git-push-wrapper: refusing $opt; a submodule push is not reviewed" >&2
           exit 1
@@ -191,7 +195,7 @@ while [[ $k -lt ${#push_args[@]} ]]; do
         exit 1
       fi
       case ${push_args[$((k + 1))]} in
-        no|check) ;;
+        no|check) user_recurse=1 ;;
         *)
           echo "git-push-wrapper: refusing $opt ${push_args[$((k + 1))]}; a submodule push is not reviewed" >&2
           exit 1
@@ -330,10 +334,30 @@ if [[ $head_ref != "$branch_ref" || $head_sha != "$reviewed" ]]; then
 fi
 # ^{commit} keeps git from treating the SHA as a ref name.
 # push.followTags would also send reachable annotated tags. The review named one branch.
-# push.recurseSubmodules would publish submodule commits this review did not name.
-# Both flags have to precede a user "--", or git treats them as refspecs.
+# The flag has to precede a user "--", or git treats it as a refspec.
 args[spec_at]="${reviewed}^{commit}:${branch_ref}"
-args=("${args[@]:0:i+1}" --no-follow-tags --recurse-submodules=no "${args[@]:i+1}")
+if [[ $user_recurse -eq 0 ]]; then
+  # An explicit flag already overrides this. Otherwise on-demand and only would
+  # publish a submodule commit, and a bare "no" would skip the check that the
+  # recorded submodule commit is already on a remote.
+  recurse_mode=$("$real" "${globals[@]}" config --get push.recurseSubmodules 2>/dev/null || true)
+  if [[ -z $recurse_mode ]]; then
+    if [[ $("$real" "${globals[@]}" config --type=bool --get submodule.recurse 2>/dev/null || true) == true ]]; then
+      recurse_mode=on-demand
+    fi
+  fi
+  case $recurse_mode in
+    ""|no) recurse_flag=--recurse-submodules=no ;;
+    check) recurse_flag=--recurse-submodules=check ;;
+    *)
+      echo "git-push-wrapper: refusing to push submodules (${recurse_mode}). Not pushing." >&2
+      exit 1
+      ;;
+  esac
+  args=("${args[@]:0:i+1}" --no-follow-tags "$recurse_flag" "${args[@]:i+1}")
+else
+  args=("${args[@]:0:i+1}" --no-follow-tags "${args[@]:i+1}")
+fi
 
 override=${HOME:-/home/dev}/.config/agents/push-once
 claim=$override.claim.$$

@@ -195,6 +195,16 @@ check "an on-demand submodule push with a separate value is refused" \
   '! "$wrapper" push --recurse-submodules on-demand origin feature 2>"$work/err" &&
    grep -q "submodule push is not reviewed" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
 reset
+check "an only submodule push is refused" \
+  '! "$wrapper" push --recurse-submodules=only origin feature 2>"$work/err" &&
+   grep -q "submodule push is not reviewed" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+reset
+check "a check of submodules is still pushed" \
+  '"$wrapper" push --recurse-submodules=check origin feature && grep -F -q -- "--recurse-submodules=check" "$GIT_STUB_PUSH" && ! grep -F -q -- "--recurse-submodules=no" "$GIT_STUB_PUSH"'
+reset
+check "no-recurse-submodules is still pushed" \
+  '"$wrapper" push --no-recurse-submodules origin feature && grep -F -q -- "--no-recurse-submodules" "$GIT_STUB_PUSH" && ! grep -F -q -- "--recurse-submodules=no" "$GIT_STUB_PUSH"'
+reset
 check "git --exec-path is passed through" \
   '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
 reset
@@ -349,19 +359,26 @@ mkdir -p "$mods/sub/src" "$mods/super/src"
 /usr/bin/git -C "$mods/super/src" -c user.email=a@example.com -c user.name=a commit -q -m superA
 /usr/bin/git -C "$mods/super/src" remote add origin "$mods/super/dst"
 /usr/bin/git -C "$mods/super/src" -c protocol.file.allow=always push -q origin feature
+super_a=$(/usr/bin/git -C "$mods/super/dst" rev-parse refs/heads/feature)
 /usr/bin/git -C "$mods/sub/src" -c user.email=a@example.com -c user.name=a commit -q --allow-empty -m B
 mods_b=$(/usr/bin/git -C "$mods/sub/src" rev-parse HEAD)
 /usr/bin/git -C "$mods/super/src/sub" fetch -q "$mods/sub/src" feature
 /usr/bin/git -C "$mods/super/src/sub" checkout -q -B feature "$mods_b"
 /usr/bin/git -C "$mods/super/src" add sub
 /usr/bin/git -C "$mods/super/src" -c user.email=a@example.com -c user.name=a commit -q -m superB
-super_b=$(/usr/bin/git -C "$mods/super/src" rev-parse HEAD)
 /usr/bin/git -C "$mods/super/src" config push.recurseSubmodules on-demand
-export mods_b super_b
+export mods_b super_a
 reset
-check "recurseSubmodules on-demand does not publish the submodule" \
-  '(cd "$mods/super/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" -c protocol.file.allow=always push origin feature) &&
-   [ "$(/usr/bin/git -C "$mods/super/dst" rev-parse refs/heads/feature)" = "$super_b" ] &&
+check "recurseSubmodules on-demand does not publish the superproject" \
+  '! (cd "$mods/super/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" -c protocol.file.allow=always push origin feature) 2>"$work/err" &&
+   grep -q "refusing to push submodules" "$work/err" &&
+   [ "$(/usr/bin/git -C "$mods/super/dst" rev-parse refs/heads/feature)" = "$super_a" ] &&
+   [ "$(/usr/bin/git -C "$mods/sub/dst" rev-parse refs/heads/feature)" != "$mods_b" ]'
+reset
+/usr/bin/git -C "$mods/super/src" config push.recurseSubmodules check
+check "recurseSubmodules check rejects a missing submodule commit" \
+  '! (cd "$mods/super/src" && GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" -c protocol.file.allow=always push origin feature) &&
+   [ "$(/usr/bin/git -C "$mods/super/dst" rev-parse refs/heads/feature)" = "$super_a" ] &&
    [ "$(/usr/bin/git -C "$mods/sub/dst" rev-parse refs/heads/feature)" != "$mods_b" ]'
 check "a relative TMPDIR in a subdirectory does not skip the destination check" \
   '! (cd "$rel/src/sub" && TMPDIR=. GIT_PUSH_WRAPPER_GIT=/usr/bin/git "$wrapper" push origin feature) 2>"$work/err" &&
