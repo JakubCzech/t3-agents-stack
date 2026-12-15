@@ -63,9 +63,13 @@ rm "$home/.claude/skills/pr-review" && mkdir -p "$home/.claude/skills/pr-review/
 check "a directory at the skill path stops startup" \
   '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/pr-review/local" ]'
 rm -rf "$home/.claude/skills/pr-review"
-check "missing skill stops startup before running the command" \
-  '! HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/none "$script" touch "$work/ran-skill" >"$work/out" 2>&1 &&
-   [ ! -e "$work/ran-skill" ] && grep -Fq "$work/none/pr-review/SKILL.md" "$work/out"'
+check "a skills directory that is not mounted warns and still starts" \
+  'HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/none "$script" touch "$work/ran-nomount" >"$work/out" 2>&1 &&
+   [ -e "$work/ran-nomount" ] && grep -q "not mounted" "$work/out"'
+mkdir -p "$work/empty-skills"
+check "a mounted skills directory without the skill stops startup" \
+  '! HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/empty-skills "$script" touch "$work/ran-empty" >"$work/out" 2>&1 &&
+   [ ! -e "$work/ran-empty" ] && grep -Fq "$work/empty-skills/pr-review/SKILL.md" "$work/out"'
 check "missing rules stop startup before running the command" \
   '! HOME=$home AGENTS_RULES=$work/none "$script" touch "$work/ran" >"$work/out" 2>&1 && [ ! -e "$work/ran" ] && grep -Fq "$work/none" "$work/out"'
 # A file where the directory should be: the link cannot be made (also as root, unlike a chmod).

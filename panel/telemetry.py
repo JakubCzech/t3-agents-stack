@@ -73,11 +73,12 @@ def note_disk(jobs, disk, threshold):
     if threshold is None:
         return False
     with jobs.db() as db:
-        row = db.execute("SELECT above FROM disk_alert WHERE id=1").fetchone()
-        was = bool(row["above"]) if row else False
+        row = db.execute("SELECT above, percent FROM disk_alert WHERE id=1").fetchone()
         if disk is None:
-            return was
+            return bool(row["above"]) if row else False
         above = disk["percent"] >= threshold
+        # Compare the stored reading with the current threshold so a raised threshold can alert again.
+        was = row is not None and row["percent"] >= threshold
         if above and not was:
             notice = secrets.token_hex(16)
             db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",

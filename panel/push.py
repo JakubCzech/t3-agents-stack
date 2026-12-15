@@ -58,6 +58,7 @@ class Push:
         now = int(time.time())
         with jobs.db() as db:
             db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM jobs WHERE finished < ?)", (now - 3600,))
+            db.execute("DELETE FROM deliveries WHERE job IN (SELECT id FROM notices WHERE created < ?)", (now - 3600,))
             row = db.execute("""SELECT deliveries.job AS job, endpoint, subscription, attempts,
                     COALESCE(jobs.state, notices.state) AS state, notices.percent AS percent
                     FROM deliveries JOIN subscriptions USING(endpoint)

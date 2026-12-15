@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -262,12 +263,14 @@ class Operations(unittest.TestCase):
         with jobs.db() as db:
             db.execute("INSERT INTO subscriptions VALUES (?,?)", (endpoint, json.dumps(sub)))
 
-        def sample(percent):
+        frozen = int(time.time())
+
+        def sample(percent, target=panel):
             used = int(percent * 10)
-            with patch.object(server.time, "time", return_value=7000), \
-                    patch.object(stack, "snapshot", return_value={"sampled": 7000, "instances": []}), \
+            with patch.object(server.time, "time", return_value=frozen), \
+                    patch.object(stack, "snapshot", return_value={"sampled": frozen, "instances": []}), \
                     patch.object(telemetry.shutil, "disk_usage", return_value=(1000, used, 1000 - used)):
-                panel.sample()
+                target.sample()
 
         sample(10)
         self.assertEqual(panel.status["diskAlert"], {"threshold": 80, "above": False})
@@ -289,6 +292,19 @@ class Operations(unittest.TestCase):
         self.assertTrue(sender.deliver(jobs))
         self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["state"], "disk")
         self.assertEqual(json.loads(sender.send.call_args.kwargs["data"])["percent"], 81.0)
+        raised = server.Panel(jobs, disk_alert=99)
+        sample(99, raised)
+        with jobs.db() as db:
+            self.assertEqual(db.execute("SELECT percent FROM notices").fetchone()[0], 99.0)
+        self.assertTrue(sender.deliver(jobs))
+        stale = "cd" * 16
+        with jobs.db() as db:
+            db.execute("INSERT INTO notices (id,state,percent,created) VALUES (?,?,?,?)",
+                       (stale, "disk", 99, int(time.time()) - 4000))
+            db.execute("INSERT INTO deliveries (job,endpoint,due) VALUES (?,?,0)", (stale, endpoint))
+        self.assertFalse(sender.deliver(jobs))
+        with jobs.db() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM deliveries WHERE job=?", (stale,)).fetchone())
         quiet = server.Panel(Jobs(self.path), disk_alert=None)
         with patch.object(stack, "snapshot", return_value={"sampled": 8000, "instances": []}), \
                 patch.object(telemetry.shutil, "disk_usage", return_value=(1000, 990, 10)):
@@ -304,6 +320,8 @@ class Operations(unittest.TestCase):
                 return "sha256:previous"
             if args[1] == "inspect":
                 return "oldid"
+            if args[0] == "./agentctl" and "ps" in args:
+                return "oldid"
             return ""
 
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
@@ -315,6 +333,20 @@ class Operations(unittest.TestCase):
         self.assertIn("--no-build", update[0])
         self.assertNotIn("--pull always", " ".join(update[0]))
         self.assertFalse(any(args[0] == "git" for args, _env in calls))
+
+        def wrong(*args, **_kwargs):
+            if args[:3] == ("docker", "image", "inspect"):
+                return "sha256:previous"
+            if args[1] == "inspect":
+                return "oldid"
+            if "ps" in args:
+                return "other"
+            return ""
+
+        with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
+                patch.object(stack, "command", side_effect=wrong):
+            with self.assertRaisesRegex(stack.OperationError, "Compose"):
+                stack.rollback("work", lambda _stage: None)
         with patch.object(stack, "inventory", return_value={"work": "agents-work"}), \
                 patch.object(stack, "command", side_effect=stack.OperationError("missing")):
             with self.assertRaisesRegex(stack.OperationError, "Brak zapisanego"):

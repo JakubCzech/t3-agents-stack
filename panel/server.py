@@ -95,7 +95,9 @@ class Panel:
             telemetry.record(self.jobs, self.status)
             above = telemetry.note_disk(self.jobs, disk, self.disk_alert)
         except sqlite3.Error:
-            pass  # The live readings remain useful if the history store is busy.
+            # The live percentage is still worth showing when the history store is busy.
+            if disk is not None and self.disk_alert is not None:
+                above = disk["percent"] >= self.disk_alert
         self.status["diskAlert"] = {"threshold": self.disk_alert, "above": bool(above)}
 
     def observe(self):

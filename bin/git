@@ -24,7 +24,7 @@ i=0
 while [[ $i -lt ${#args[@]} ]]; do
   token=${args[$i]}
   case $token in
-    -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|--exec-path|-c)
+    -C|--git-dir|--work-tree|--namespace|--super-prefix|--config-env|-c)
       if [[ $((i + 1)) -ge ${#args[@]} ]]; then
         echo "git-push-wrapper: missing value for $token" >&2
         exit 1
@@ -81,11 +81,11 @@ while [[ $k -lt ${#push_args[@]} ]]; do
     --all|--mirror|--tags|--follow-tags|--prune|--delete|-d)
       blocked=$opt
       ;;
-    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
+    --quiet|--verbose|--progress|--no-progress|--porcelain|--force|-f|--force-with-lease|--force-if-includes|--no-force-with-lease|--no-signed|--atomic|--no-atomic|--no-prune|--no-follow-tags|--set-upstream|-u|--thin|--no-thin|--signed|--recurse-submodules|--ipv4|-4|--ipv6|-6|--verify|--no-verify|-q|-v)
       ;;
     --force-with-lease=*|--recurse-submodules=*|--signed=*|--receive-pack=*|--exec=*|--repo=*)
       ;;
-    --repo|--receive-pack|--exec|--push-option|-o|--recurse-submodules|--signed)
+    --repo|--receive-pack|--exec|--push-option|-o)
       if [[ $((k + 1)) -ge ${#push_args[@]} ]]; then
         echo "git-push-wrapper: missing value for $opt" >&2
         exit 1
@@ -175,12 +175,24 @@ if [[ -f $override && ! -L $override ]]; then
   fi
 fi
 
+reviewed=$("$real" "${globals[@]}" rev-parse HEAD) || {
+  echo "git-push-wrapper: cannot read HEAD" >&2
+  exit 1
+}
 review_log=$(mktemp)
 trap 'rm -f "$review_log"' EXIT
 set +e
 (cd "$toplevel" && pr-review) 2>&1 | tee "$review_log" >&2
 review_status=${PIPESTATUS[0]}
 set -e
+current=$("$real" "${globals[@]}" rev-parse HEAD) || {
+  echo "git-push-wrapper: cannot read HEAD" >&2
+  exit 1
+}
+if [[ $current != "$reviewed" ]]; then
+  echo "git-push-wrapper: HEAD changed during pr-review. Not pushing." >&2
+  exit 1
+fi
 verdict=$(grep -E '^VERDICT: ' "$review_log" | tail -n 1 || true)
 if [[ $review_status -ne 0 || $verdict != "VERDICT: APPROVE" ]]; then
   echo "git-push-wrapper: pr-review did not approve HEAD (exit $review_status). Not pushing." >&2

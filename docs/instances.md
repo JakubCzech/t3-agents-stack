@@ -77,9 +77,14 @@ paths stops T3. Antigravity's loader for that path is the one named in this guid
 
 `claude/settings.json` denies Claude reads of `.env`, `.env.*` and `secrets/**`. It is linked to
 `~/.claude/settings.json` only when that file is absent. An existing settings file is left in place.
-A `Read` deny does not stop a script that opens the file, and Codex, Copilot, Grok and `agy` do not read it.
+Replacing the link with a regular file stops later updates of the deny list until the file is removed
+and the container starts again. A `Read` deny does not stop a script that opens the file, and Codex,
+Copilot, Grok and `agy` do not read it. An instance that has not been recreated yet does not have the
+skills or Claude settings mounts. It warns and still starts T3; recreate it to link them. A mount that
+exists without `skills/pr-review/SKILL.md` stops startup.
 
-`bin/git` is ahead of `/usr/bin/git` on `PATH`. Pushing the current branch runs `pr-review` and continues
+`/usr/local/lib/agents` is first on `PATH`, including for `./agentctl <name> exec`, so `bin/git` is ahead of
+`/usr/bin/git`. Pushing the current branch runs `pr-review` and continues
 only when that command exits 0 and its report ends with `VERDICT: APPROVE`. A push with no branch, a delete,
 a tag, or `main`/`master` is refused. Other git commands are unchanged, and `core.hooksPath` is not set.
 This is not a sandbox: `/usr/bin/git push` skips the wrapper, and so does a `pr-review` earlier on `PATH`.

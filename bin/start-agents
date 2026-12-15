@@ -64,16 +64,24 @@ for path in "${rule_links[@]}"; do
 done
 skills=${AGENTS_SKILLS:-/etc/agents-skills}
 [[ $skills = /* ]] || skills=$PWD/$skills
-skill=$skills/pr-review
-[[ -f $skill/SKILL.md && -r $skill/SKILL.md ]] || { warn "$skill/SKILL.md is missing or unreadable"; exit 1; }
-for path in "$home/.claude/skills/pr-review" "$home/.agents/skills/pr-review" \
-            "$home/.gemini/antigravity-cli/skills/pr-review"; do
-  link "$skill" "$path" || exit 1
-done
+# An instance that has not been recreated yet does not have this mount. Warn and keep T3 up;
+# a mount that exists without the skill file is a broken checkout and stops startup.
+if [[ ! -d $skills ]]; then
+  warn "$skills is not mounted; review skill not linked"
+else
+  skill=$skills/pr-review
+  [[ -f $skill/SKILL.md && -r $skill/SKILL.md ]] || { warn "$skill/SKILL.md is missing or unreadable"; exit 1; }
+  for path in "$home/.claude/skills/pr-review" "$home/.agents/skills/pr-review" \
+              "$home/.gemini/antigravity-cli/skills/pr-review"; do
+    link "$skill" "$path" || exit 1
+  done
+fi
 settings=${AGENTS_CLAUDE_SETTINGS:-/etc/agents-claude/settings.json}
 [[ $settings = /* ]] || settings=$PWD/$settings
 dest=$home/.claude/settings.json
-if [[ -L $dest && $(readlink -- "$dest") == "$settings" ]]; then
+if [[ ! -d ${settings%/*} ]]; then
+  warn "$settings is not mounted; Claude settings not linked"
+elif [[ -L $dest && $(readlink -- "$dest") == "$settings" ]]; then
   :
 elif [[ -e $dest || -L $dest ]]; then
   warn "leaving existing $dest in place"

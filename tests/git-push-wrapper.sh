@@ -38,7 +38,15 @@ while [[ $i -lt ${#args[@]} ]]; do
   esac
 done
 case ${args[$i]:-} in
-  rev-parse) printf '%s\n' "${GIT_STUB_ROOT:?}";;
+  rev-parse)
+    if [[ " ${args[*]} " == *" --show-toplevel "* ]]; then
+      printf '%s\n' "${GIT_STUB_ROOT:?}"
+    elif [[ -n ${GIT_STUB_HEAD_FILE:-} && -f $GIT_STUB_HEAD_FILE ]]; then
+      cat "$GIT_STUB_HEAD_FILE"
+    else
+      printf '%s\n' "0123456789abcdef0123456789abcdef01234567"
+    fi
+    ;;
   symbolic-ref)
     [[ -n ${GIT_STUB_BRANCH:-} ]] || exit 1
     printf '%s\n' "$GIT_STUB_BRANCH"
@@ -50,6 +58,9 @@ EOF
 cat >"$work/bin/pr-review" <<'EOF'
 #!/bin/bash
 printf 'review\n' >> "${REVIEW_LOG:?}"
+if [[ -n ${GIT_STUB_ADVANCE:-} && -n ${GIT_STUB_HEAD_FILE:-} ]]; then
+  printf '%s\n' "$GIT_STUB_ADVANCE" > "$GIT_STUB_HEAD_FILE"
+fi
 printf '%s\n' "${REVIEW_BODY:-}"
 exit "${REVIEW_CODE:-0}"
 EOF
@@ -63,6 +74,7 @@ reset() {
   REVIEW_BODY=$'report\nVERDICT: APPROVE'
   REVIEW_CODE=0
   rm -f "$HOME/.config/agents/push-once"
+  unset GIT_STUB_ADVANCE
 }
 
 reset
@@ -133,6 +145,18 @@ check "the wrapper refuses to call itself" \
 reset
 check "a full refspec of the current branch is pushed after approval" \
   '"$wrapper" push origin refs/heads/feature:refs/heads/feature && [ -s "$REVIEW_LOG" ] && [ -s "$GIT_STUB_PUSH" ]'
+reset
+check "git --exec-path is passed through" \
+  '"$wrapper" --exec-path 2>"$work/err" && [ ! -s "$REVIEW_LOG" ] && grep -q -- "--exec-path" "$GIT_STUB_LOG" && [ ! -s "$work/err" ]'
+reset
+check "a signed push of the current branch is classified" \
+  '"$wrapper" push --signed origin feature && [ -s "$REVIEW_LOG" ] && grep -q "origin feature" "$GIT_STUB_PUSH"'
+reset
+printf '%s\n' "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" >"$work/head"
+export GIT_STUB_HEAD_FILE=$work/head GIT_STUB_ADVANCE=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+check "a HEAD change during review does not push" \
+  '! "$wrapper" push origin feature 2>"$work/err" && grep -q "HEAD changed" "$work/err" && [ ! -s "$GIT_STUB_PUSH" ]'
+unset GIT_STUB_HEAD_FILE GIT_STUB_ADVANCE
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
