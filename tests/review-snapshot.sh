@@ -60,6 +60,7 @@ mkdir -p "$work/xdg/git"
 echo '*.txt binary' >"$work/xdg/git/attributes"
 # Only this clone knows how to reach the origin, like a login set for one repository.
 git remote set-url origin example:origin
+git config remote.origin.promisor false
 git config "url.$work/origin.insteadOf" example:origin
 # shellcheck disable=SC2034
 refs=$(git for-each-ref)
@@ -94,9 +95,10 @@ check "a submodule change is in the diff and the file list" 'grep -q "^+Subproje
 "$run/git" diff "$head^" >/dev/null
 "$run/git" show "$head" >/dev/null
 GIT_EXTERNAL_DIFF=./driver.sh GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.driver.textconv GIT_CONFIG_VALUE_0=./driver.sh \
-  "$run/git" diff "$head^" >/dev/null 2>&1 || true
-GIT_PAGER=./driver.sh python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$run/git" show "$head" >/dev/null </dev/null
-check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ]'
+  "$run/git" diff "$head^" >"$work/diff" 2>&1 || true
+GIT_PAGER=./driver.sh python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$run/git" show "$head" >"$work/show" </dev/null || true
+check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ] &&
+  grep -q "^+text" "$work/diff" && grep -q "+text" "$work/show"'
 check "no hook of the pull request runs, also for later commands" '[ -x "$run/checkout/.hooks/post-checkout" ] && [ ! -e "$work/hook-ran" ]'
 check "a filter of the user does not stop the checkout" 'grep -qx pointer "$run/checkout/data.bin"'
 check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git branch --show-current)" = main ] && [ "$(git for-each-ref)" = "$refs" ] && [ ! -e .git/FETCH_HEAD ] && ! git cat-file -e "$head" 2>/dev/null'
@@ -114,11 +116,14 @@ touch "$work/api-fails"
 check "a failed last look is an error, not a move" '! snapshot && ! grep -q -e "changed meanwhile" -e "^head:" "$work/out" &&
   [ "$(wc -l <"$work/gh-calls")" -eq 2 ] && [ "$(git -C "$(run_dir)/checkout" rev-parse HEAD)" = "$head" ]'
 rm -rf -- "$(run_dir)" "$work/api-fails"
+run=
 
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
 cd "$work/shallow"
 check "a shallow clone is refused with its reason" '! snapshot && grep -q "shallow or partial" "$work/out"'
-run=$(run_dir)
+cd "$work/user"
+git config remote.origin.promisor true
+check "a partial clone is refused with its reason" '! snapshot && grep -q "shallow or partial" "$work/out"'
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
