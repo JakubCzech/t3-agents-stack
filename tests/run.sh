@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 shellcheck --version
 shellcheck agentctl bin/start-agents bin/git reviewer/bin/* tests/*.sh
 tests/start-agents.sh
+tests/review-snapshot.sh
 tests/git-push-wrapper.sh
 python3 tests/agentctl.py
 tests/install-pr-review.sh
