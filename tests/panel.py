@@ -348,6 +348,11 @@ class PanelTests(unittest.TestCase):
                     client.close()
             try:
                 body = json.dumps({"target": "work", "id": "a" * 32})
+                for period in ("1h", "24h", "7d"):
+                    path = "/api/status?range=" + period
+                    self.assertEqual(send("GET", path, auth=False), 401)
+                    self.assertEqual(send("GET", path), 200)
+                self.assertEqual(send("GET", "/api/status?range=1y"), 404)
                 self.assertEqual(send("GET", "/api/status", auth=False), 401)
                 self.assertEqual(send("GET", "/api/status", Host="example.org"), 403)
                 self.assertEqual(send("POST", "/api/updates", body, Origin="http://example.org"), 403)

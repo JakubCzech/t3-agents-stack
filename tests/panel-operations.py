@@ -178,8 +178,30 @@ class Operations(unittest.TestCase):
         sample(9600, (0, 0, 0), docker_available=False)
         self.assertIsNone(panel.status["disk"])
         self.assertEqual(telemetry.disk_history(jobs, 9600), [[6120, 90.0]])
+        self.assertEqual(telemetry.disk_history(jobs, 9600, "24h"), [[5460, 25.0], [6060, 90.0]])
+        sample(6000 + 7 * 86400, OSError(), docker_available=False)
         with jobs.db() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM disk_metrics").fetchone()[0], 1)
+            self.assertEqual([row[0] for row in db.execute("SELECT minute FROM disk_metrics")], [6120])
+            self.assertEqual([row[0] for row in db.execute("SELECT minute FROM metrics")], [6060])
+
+    def test_long_ranges_keep_peaks_gaps_and_exclude_future_samples(self):
+        jobs = Jobs(self.path)
+        end = 15 * 86400
+        for period, duration, step in (("24h", 86400, 600), ("7d", 604800, 3600)):
+            with self.subTest(period=period), jobs.db() as db:
+                start = end - duration + 60
+                db.execute("DELETE FROM metrics")
+                db.execute("DELETE FROM disk_metrics")
+                points = [(start - 60, 99, 99), (start, 5, 10), (start + step - 60, 30, 2),
+                          (start + step * 2, 0, 0), (end, 15, 20), (end + 60, 99, 99)]
+                db.executemany("INSERT INTO metrics VALUES ('work', ?, ?, ?)", points)
+                db.execute("INSERT INTO metrics VALUES ('other', ?, 100, 200)", (start,))
+                db.executemany("INSERT INTO disk_metrics VALUES (?, ?)", [(t, cpu) for t, cpu, _ in points])
+                db.commit()
+                expected = [[start, 30, 10], [start + step * 2, 0, 0], [end - step + 60, 15, 20]]
+                self.assertEqual(telemetry.history(jobs, end + 59, period),
+                                 {"work": expected, "other": [[start, 100, 200]]})
+                self.assertEqual(telemetry.disk_history(jobs, end + 59, period), [row[:2] for row in expected])
 
     def test_versions_follow_origin_without_moving_checkout(self):
         repo, remote = self.root / "local", self.root / "origin"

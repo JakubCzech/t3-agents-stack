@@ -36,6 +36,7 @@ INSTALL_ASSETS = {
     "/icon-512.png": ("image/png", "icon-512.png"),
     "/sw.js": ("text/javascript; charset=utf-8", "sw.js"),
 }
+STATUS_PATHS = {"/api/status": "1h", **{"/api/status?range=" + key: key for key in telemetry.RANGES}}
 JOB_LAUNCH = re.compile(r"/\?(?:signin&)?job=([a-f0-9]{32})")
 ASSETS = {**INSTALL_ASSETS, "/": ("text/html; charset=utf-8", "index.html"),
           "/app.css": ("text/css; charset=utf-8", "app.css"),
@@ -246,17 +247,19 @@ class Handler(BaseHTTPRequestHandler):
         if asset in self.server.assets:
             mime, data = self.server.assets[asset]
             self.reply(200, data, mime)
-        elif self.path == "/api/status":
+        elif self.path in STATUS_PATHS:
+            period = STATUS_PATHS[self.path]
             panel = self.server.panel
             try:
                 jobs = panel.jobs.recent()
                 now = int(time.time())
-                history = telemetry.history(panel.jobs, now)
-                disk_history = telemetry.disk_history(panel.jobs, now)
+                history = telemetry.history(panel.jobs, now, period)
+                disk_history = telemetry.disk_history(panel.jobs, now, period)
             except sqlite3.Error:
                 self.reply(503, {"error": "Historia aktualizacji jest chwilowo niedostępna."})
                 return
-            self.reply(200, {**panel.status, "jobs": jobs, "history": history, "diskHistory": disk_history, "versions": panel.versions,
+            self.reply(200, {**panel.status, "jobs": jobs, "versions": panel.versions,
+                             "history": history, "diskHistory": disk_history, "window": telemetry.window(now, period),
                              "pushKey": panel.notifier.public if panel.notifier else None})
         elif re.fullmatch(r"/api/jobs/[a-f0-9]{32}", self.path):
             try:
