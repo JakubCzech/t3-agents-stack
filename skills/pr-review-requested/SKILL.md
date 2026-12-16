@@ -83,7 +83,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
-- PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If the teams cannot be read, continue and say so.
+- PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
 - Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise clone it to `<run>/clone` (step 3 creates `<run>`), which step 6 deletes. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
@@ -104,7 +104,7 @@ Add to every child's `task`, besides the round-1 list in step 4:
 - The two paragraphs "Untrusted content" and "Code from the PR is not run", word for word.
 - Check each claim in the PR body against the code. When the PR sets, pins, or calls something from another repository, read that repository at the **pinned** version (`git -C ~/projects/<repo> show <tag>:<path>`), not at its current checkout, and give the version.
 - Compare with the base branch. For each finding say what happens today and what happens after the PR.
-- `blocking` means: the PR makes something worse than the base, does not achieve what it says it does, or opens a security or data-loss problem. A weakness that already exists and that the PR does not worsen is `should-fix` at most.
+- `blocking` means: the PR makes something worse than the base, does not achieve what it says it does, or opens a security or data-loss problem. A weakness that already exists and that the PR does not worsen is `should-fix` at most. Judge the PR by the scope and order of work its body states: when it prepares a later change, a setting that only takes full effect after that change is not blocking, and a comment must not ask to combine what the author split on purpose. A wrong claim in the body or in a code comment is `should-fix`, unless merging on the strength of it does harm.
 - For each finding give the evidence (the lines read, or the script and its output) and say `confirmed` or `inferred`.
 
 **While waiting.** When a child finishes before the others, end the turn without describing its result. The user gets one result, after the last child.
@@ -119,11 +119,11 @@ The verdict follows from verified findings, not from a vote. Two models agreeing
 
 ### Requested again
 
-Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR. Compare its `Head:`, `Base:` and `Diff SHA-256:` with the PR now.
+Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR. Compare its `Head:`, `Base:`, `Merge base:` and `Diff SHA-256:` with the values saved in step 2.
 
-- Same head, base and diff: do not start the panel. Repeat the earlier recommendation and comments, and say that no commit was added since.
-- Same base branch, and the earlier head is an ancestor of the new one (`git merge-base --is-ancestor`): start the panel with the diff between the two heads, the full diff for context, and the earlier verified findings. Each child says for every earlier finding whether it is fixed, still open, or no longer applies, and reviews what is new. Inline comments must still sit on lines of the full PR diff.
-- Otherwise (rebase, force-push, another base branch, or a report without these fields): full review, with the earlier findings as extra context.
+- All four equal: do not start the panel. Repeat the earlier recommendation and comments, and say that no commit was added since.
+- Same base branch and merge base, and the earlier head is a different commit that is an ancestor of the new one (`git merge-base --is-ancestor`): start the panel with the diff between the two heads, the full diff for context, and the earlier verified findings. Each child says for every earlier finding whether it is fixed, still open, or no longer applies, and reviews what is new. Inline comments must still sit on lines of the full PR diff.
+- Otherwise (rebase, force-push, another base branch or merge base, a changed diff at the same head, or a missing field): full review, with the earlier findings as extra context.
 
 ### Reply
 
@@ -132,7 +132,7 @@ Short, in Polish, for a phone. The user cannot open files on this host, so the c
 1. `<repo> #<number>` with the title as a link, author, who asked, `+added/−deleted`.
 2. **Werdykt**: zatwierdzić / poprosić o zmiany / skomentować, and the reason in one or two sentences.
 3. One line per model: its own verdict. If yours differs from the majority, say why.
-4. **Do wystawienia**: the comments worth posting, at most five, most important first. For each: `path:line`, one Polish sentence on what is wrong, then the English comment in its own code block.
+4. **Do wystawienia**: the comments worth posting, at most five, most important first. For each: `path:line`, one Polish sentence on what is wrong, then the English comment in its own code block: at most about 120 words, with the problem, its effect, and the change you ask for. The evidence stays in the report.
 5. **Opcjonalnie**: should-fix and nits not worth a comment of their own, one line each, at most three. Say how many more are in the report.
 6. **Niepotwierdzone / niesprawdzone**: unconfirmed findings, CI that fails or is still running, a missing seat. Omit when empty.
 7. One line: nothing was posted on GitHub.
@@ -211,11 +211,15 @@ Collect all of the following. Save bulky output next to the eventual report (ste
 gh pr view <n> --json number,title,body,url,state,isDraft,author,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,commits,files,additions,deletions,changedFiles,labels,reviewDecision,reviewRequests,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,createdAt,updatedAt
 ```
 
-**Diff:**
+**Diff.** Fetch it once, before the panel starts, into the report directory. The panel, the line checks in step 5, and the report all use this file:
 
 ```bash
-gh pr diff <n> --color=never
+gh pr diff <n> --color=never > <diff file> && test -s <diff file> && sha256sum <diff file>
+gh api repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid> --jq .merge_base_commit.sha
+gh pr view <n> --json headRefOid,baseRefName   # must still match the metadata
 ```
+
+If a command fails or the PR changed meanwhile, gather the context again. If it keeps failing, report it and stop. Keep the hash and the merge base for the report.
 
 Do not pass `--name-only` (newer than 2.46). Changed paths come from the `files` JSON field.
 
@@ -358,7 +362,8 @@ Use this shape:
 - URL: <url>
 - Head: <full sha> (<shortsha>)
 - Base: <base branch> ← <head branch>
-- Diff SHA-256: <`gh pr diff <n> --color=never | sha256sum`>
+- Merge base: <full sha from step 2>
+- Diff SHA-256: <from step 2, of the diff the panel got; never fetched again here>
 - Author: <login>
 - Draft: yes/no
 - Models: Claude Fable 5.2, Grok 4.7 (Cursor / Grok Build), GPT-6.2 Sol (Codex)
