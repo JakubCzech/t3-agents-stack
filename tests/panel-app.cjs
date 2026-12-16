@@ -162,15 +162,39 @@ test("a range change during a status request discards the old chart response", a
   assert.deepEqual(rendered, ["/api/status?range=7d"]);
 });
 
-test("unchanged status updates elapsed time and clears transient issues", () => {
-  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+function stubSections(context) {
   context.showPushOption = () => {};
-  context.data = {window: {step: 60}, instances: [], jobs: []};
-  context.time = {};
   vm.runInContext(`
     renderAttention = renderTasks = renderMetrics = renderDisk = showLinkedJob = () => {};
     node = () => ({append() {}});
     for (const id of ["instances", "review-tools", "jobs"]) byId(id).replaceChildren = () => {};
+  `, context);
+}
+
+test("an hourly server rollback falls back to the server clock and disables longer ranges", async () => {
+  const paths = [], data = {diskSampled: 6012, instances: [], jobs: []};
+  const {context, element} = load(async path => {
+    paths.push(path);
+    if (path.includes("?")) return {ok: false, status: 404, json: async () => ({})};
+    return {ok: true, json: async () => data};
+  });
+  stubSections(context);
+  for (const id of ["range-1h", "range-24h"]) element(id).setAttribute = () => {};
+  for (const id of ["charts", "disk-chart"]) element(id).replaceChildren = () => {};
+  element("range-24h").click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(paths, ["/api/status", "/api/status?range=24h", "/api/status"]);
+  assert.deepEqual({...data.window}, {start: 2460, end: 6000, step: 60});
+  assert.equal(element("range-24h").disabled, true);
+  assert.equal(element("range-7d").disabled, true);
+});
+
+test("unchanged status updates elapsed time and clears transient issues", () => {
+  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+  stubSections(context);
+  context.data = {window: {step: 60}, instances: [], jobs: []};
+  context.time = {};
+  vm.runInContext(`
     render(data);
     issue("Temporary failure");
     taskTimes = [[time, new Date(Date.now() - 70_000).toISOString()]];

@@ -90,6 +90,10 @@ test("reloading a previously displayed job preserves it through offline and sign
     assert.deepEqual(requests, ["/api/jobs/" + id]);
     assert.equal(location.href, origin + canonical);
 
+    location.hash = "activity";
+    assert.equal(page.readJobLink(), id);
+    assert.equal(location.hash, "#activity");
+    location.hash = "";
     const offline = await worker(async () => { throw Error("offline"); })(location.href);
     assert.ok((await offline.text()).includes('href="' + canonical + '"'));
     const challenge = await worker(async () => new Response(null, {status: 401}))(location.href);

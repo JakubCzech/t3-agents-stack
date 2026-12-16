@@ -216,7 +216,7 @@ function render(data) {
   const hourlyOnly = !data.window;
   byId("range-24h").disabled = byId("range-7d").disabled = hourlyOnly;
   if (hourlyOnly) {
-    const end = Math.floor(Date.now() / 60000) * 60;
+    const end = Math.floor((data.diskSampled || data.sampled || Date.now() / 1000) / 60) * 60;
     data.window = {start: end - 59 * 60, end, step: 60};
   }
   byId("timestamp").textContent = data.sampled ? "Pomiar Dockera o " + clock(data.sampled * 1000) : "Brak pomiaru Dockera";
