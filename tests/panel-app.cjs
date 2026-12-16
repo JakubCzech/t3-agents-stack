@@ -161,3 +161,38 @@ test("a range change during a status request discards the old chart response", a
   assert.deepEqual(paths, ["/api/status", "/api/status?range=7d"]);
   assert.deepEqual(rendered, ["/api/status?range=7d"]);
 });
+
+test("unchanged status updates elapsed time and clears transient issues", () => {
+  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+  context.showPushOption = () => {};
+  context.data = {window: {step: 60}, instances: [], jobs: []};
+  context.time = {};
+  vm.runInContext(`
+    renderAttention = renderTasks = renderMetrics = renderDisk = showLinkedJob = () => {};
+    node = () => ({append() {}});
+    for (const id of ["instances", "review-tools", "jobs"]) byId(id).replaceChildren = () => {};
+    render(data);
+    issue("Temporary failure");
+    taskTimes = [[time, new Date(Date.now() - 70_000).toISOString()]];
+    render(data);
+  `, context);
+  assert.match(context.time.textContent, /1 min/);
+  assert.equal(element("issue").hidden, true);
+});
+
+test("long charts place the last bucket at the right edge without bridging gaps", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  context.window.addEventListener = () => {};
+  vm.runInContext(fs.readFileSync(path.join(__dirname, "../panel/operations.js"), "utf8"), context);
+  for (const [step, end] of [[600, 86400], [3600, 604800]]) {
+    const dots = [], lines = [];
+    const ctx = {beginPath() {}, moveTo() {}, stroke() {}, lineTo(x) { lines.push(x); },
+      fillRect(x) { dots.push(x + 2); }};
+    context.document.createElement = () => ({append() {}, setAttribute() {}, getContext: () => ctx});
+    context.metricChart([[60, 1], [60 + step, 2], [end - step + 60, 3]],
+      {start: 60, end, step}, "CPU", "%", "green");
+    assert.equal(dots[0], 3);
+    assert.equal(dots[2], 597);
+    assert.deepEqual(lines, [dots[1]]);
+  }
+});

@@ -274,6 +274,19 @@ class Operations(unittest.TestCase):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0], 0)
         self.assertFalse(sender.deliver(jobs))
 
+    def test_disk_alert_and_reading_are_published_together(self):
+        panel = server.Panel(Jobs(self.path))
+        previous = panel.status
+        def during_write(*args):
+            self.assertIs(panel.status, previous)
+            return True
+        with patch.object(stack, "snapshot", return_value={"sampled": 6000, "instances": []}), \
+                patch.object(telemetry, "host_disk", return_value={"percent": 97}), \
+                patch.object(telemetry, "note_disk", side_effect=during_write):
+            panel.sample()
+        self.assertEqual(panel.status["disk"]["percent"], 97)
+        self.assertTrue(panel.status["diskAlert"]["above"])
+
     def test_disk_alert_notifies_once_each_time_usage_crosses_the_threshold(self):
         jobs = Jobs(self.path)
         panel = server.Panel(jobs, disk_alert=80)

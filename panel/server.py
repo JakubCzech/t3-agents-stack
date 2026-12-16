@@ -90,16 +90,17 @@ class Panel:
         except (stack.OperationError, OSError, ValueError):
             status = {**self.status, "issue": "Brak świeżych danych z Dockera."}
         disk = telemetry.host_disk(stack.ROOT)
-        self.status = {**status, "disk": disk, "diskSampled": int(time.time())}
+        status = {**status, "disk": disk, "diskSampled": int(time.time())}
         above = False
         try:
-            telemetry.record(self.jobs, self.status)
+            telemetry.record(self.jobs, status)
             above = telemetry.note_disk(self.jobs, disk, self.disk_alert)
         except sqlite3.Error:
             # The live percentage is still worth showing when the history store is busy.
             if disk is not None and self.disk_alert is not None:
                 above = disk["percent"] >= self.disk_alert
-        self.status["diskAlert"] = {"threshold": self.disk_alert, "above": bool(above)}
+        status["diskAlert"] = {"threshold": self.disk_alert, "above": bool(above)}
+        self.status = status
 
     def prepare(self):
         """Drop queued disk alerts before any sender starts when the alert is off."""

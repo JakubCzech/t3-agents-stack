@@ -82,7 +82,7 @@ figure small { color: var(--muted) }
 .card:target, #review:target, #disk-title:target { outline: 2px solid var(--amber); outline-offset: -2px }
 :target { scroll-margin-top: 16px }
 .filters, .ranges { display: flex; flex-wrap: wrap; gap: 8px }
-.filters input, select { font: inherit; color: var(--text); border-radius: 7px; background: var(--surface); padding: 8px; border: 1px solid #586b60; min-width: 0; min-height: 44px }
+.filters input, .filters select, #metric-target { font: inherit; color: var(--text); border-radius: 7px; background: var(--surface); padding: 8px; border: 1px solid #586b60; min-width: 0; min-height: 44px }
 .filters input { flex: 1 0 100% }
 .filters select { flex: 1 1 150px }
 .filters button { flex: 1 0 auto }

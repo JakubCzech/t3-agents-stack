@@ -212,6 +212,13 @@ function renderTasks(data) {
 }
 
 function render(data) {
+  // A tab can outlive a rollback to the hourly API.
+  const hourlyOnly = !data.window;
+  byId("range-24h").disabled = byId("range-7d").disabled = hourlyOnly;
+  if (hourlyOnly) {
+    const end = Math.floor(Date.now() / 60000) * 60;
+    data.window = {start: end - 59 * 60, end, step: 60};
+  }
   byId("timestamp").textContent = data.sampled ? "Pomiar Dockera o " + clock(data.sampled * 1000) : "Brak pomiaru Dockera";
   showPushOption(data.pushKey);
   const key = JSON.stringify([data.instances, data.jobs, data.issue, data.history, data.versions,
@@ -279,7 +286,7 @@ async function panelRequest(path, options) {
     const response = await fetch(path, {...options, signal: controller.signal});
     if (!response.ok) {
       const detail = await response.json().catch(() => ({}));
-      throw Error(detail?.error || "Serwer odrzucił zlecenie.");
+      throw Object.assign(Error(detail?.error || "Serwer odrzucił zlecenie."), {status: response.status});
     }
     if (options.method !== "POST") return await response.json();
   } finally { clearTimeout(timer); }
@@ -293,8 +300,13 @@ async function refresh() {
     const path = selected === "1h" ? "/api/status" : "/api/status?range=" + selected;
     const data = await panelRequest(path, {cache: "no-store"});
     if (selected === period) render(data);
-  } catch {
+  } catch (error) {
     if (selected !== period) return;
+    if (selected !== "1h" && error.status === 404) {
+      byId("range-1h").click();
+      return;
+    }
+    updateTaskTimes();
     issue("Nie można odświeżyć danych. Sprawdź połączenie z VPN.");
     if (byId("metric-target").disabled && !signature) {
       byId("resolution").textContent = "Nie udało się pobrać pomiarów. Ponawiam próbę…";

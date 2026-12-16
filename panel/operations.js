@@ -96,6 +96,7 @@ function renderDisk(data) {
 function readJobLink() {
   const query = /^\?(?:signin&)?job=([a-f0-9]{32})$/.exec(location.search);
   const legacy = /^#job-([a-f0-9]{32})$/.exec(location.hash);
+  if (location.hash && !legacy) return null;
   const id = legacy?.[1] || query?.[1];
   // Keep the ID in the request URL so a later reload can recover it offline or after login.
   if (id && (location.search !== "?job=" + id || legacy)) {
