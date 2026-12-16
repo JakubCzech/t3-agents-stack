@@ -119,11 +119,10 @@ The verdict follows from verified findings, not from a vote. Two models agreeing
 
 ### Requested again
 
-Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR. Compare its `Head:`, `Base:`, `Merge base:` and `Diff SHA-256:` with the values saved in step 2.
+Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR. Compare its `Head:` and `Diff SHA-256:` with the values saved in step 2.
 
-- All four equal: do not start the panel. Repeat the earlier recommendation and comments, and say that no commit was added since.
-- Same base branch and merge base, and the earlier head is a different commit that is an ancestor of the new one (`git merge-base --is-ancestor`): start the panel with the diff between the two heads, the full diff for context, and the earlier verified findings. Each child says for every earlier finding whether it is fixed, still open, or no longer applies, and reviews what is new. Inline comments must still sit on lines of the full PR diff.
-- Otherwise (rebase, force-push, another base branch or merge base, a changed diff at the same head, or a missing field): full review, with the earlier findings as extra context.
+- Both equal: do not start the panel. Repeat the earlier recommendation and comments, and say that nothing changed since.
+- Otherwise: full review of the whole current diff, with the earlier verified findings as extra context. Each child says for every earlier finding whether it is fixed, still open, or no longer applies. If the earlier head is an ancestor of the new one, name the new commits so the children look there first, but never narrow the review to them: the base can move too.
 
 ### Reply
 
@@ -214,12 +213,11 @@ gh pr view <n> --json number,title,body,url,state,isDraft,author,baseRefName,hea
 **Diff.** Fetch it once, before the panel starts, into the report directory. The panel, the line checks in step 5, and the report all use this file:
 
 ```bash
-gh pr diff <n> --color=never > <diff file> && test -s <diff file> && sha256sum <diff file>
-gh api repos/<owner>/<repo>/compare/<baseRefName>...<headRefOid> --jq .merge_base_commit.sha
-gh pr view <n> --json headRefOid,baseRefName   # must still match the metadata
+gh pr diff <n> --color=never > <diff file> && sha256sum <diff file>
+gh pr view <n> --json headRefOid,baseRefName,changedFiles   # must still match the metadata
 ```
 
-If a command fails or the PR changed meanwhile, gather the context again. If it keeps failing, report it and stop. Keep the hash and the merge base for the report.
+If a command fails, the PR changed meanwhile, or the file is empty while `changedFiles` is not 0, gather the context again. If it keeps failing, report it and stop. If the file is empty and `changedFiles` is 0, say that the PR has no changes and stop. Keep the hash for the report.
 
 Do not pass `--name-only` (newer than 2.46). Changed paths come from the `files` JSON field.
 
@@ -362,7 +360,6 @@ Use this shape:
 - URL: <url>
 - Head: <full sha> (<shortsha>)
 - Base: <base branch> ← <head branch>
-- Merge base: <full sha from step 2>
 - Diff SHA-256: <from step 2, of the diff the panel got; never fetched again here>
 - Author: <login>
 - Draft: yes/no
