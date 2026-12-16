@@ -5,6 +5,8 @@
 - Pin T3 0.1.16, Claude Code 2.1.347, Codex 0.177.4, Grok 1.0.112, Copilot CLI 1.0.127,
   Antigravity CLI 1.5.31, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
 - Move the pull-request procedure into `skills/pr-review` and keep the push gate in `rules/AGENTS.md`.
+- Add the `pr-review-requested` skill: a multi-model review of a pull request that waits for the user's review,
+  by hand or from a T3 webhook task. It drafts comments and posts nothing.
 - Run `pr-review` before `git push` of the current branch inside an agents container.
 - Add `AGENTS.md` for this repository, a browser check for visible UI changes, and Claude managed
   deny rules for `.env` files.

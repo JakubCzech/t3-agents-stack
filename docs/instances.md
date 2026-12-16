@@ -75,6 +75,12 @@ produces a warning and T3 starts. The repository skill `skills/pr-review` is mou
 `~/.gemini/antigravity-cli/skills/pr-review`. A missing skill file or a directory already at one of those
 paths stops T3. Antigravity's loader for that path is the one named in this guide; it has not been executed here.
 
+`skills/pr-review-requested`, for reviews other people request from the user, is linked to
+`~/.claude/skills/pr-review-requested` and `~/.agents/skills/pr-review-requested`. If it is missing or cannot be
+linked, T3 starts with a warning. The skill can run without a person when a T3 webhook task starts it for a GitHub
+`review_requested` event. Use [task-prompt.txt](../skills/pr-review-requested/task-prompt.txt) as the text of that
+task. The webhook endpoint and the T3 task itself are not set up by this repository.
+
 `claude/managed-settings.json` is mounted read-only at `/etc/claude-code/managed-settings.json`.
 Claude Code reads that managed file in addition to `~/.claude/settings.json`, which stays a normal
 writable file. The managed file denies reads of `.env`, `.env.*` and `secrets/**`. A `Read` deny does

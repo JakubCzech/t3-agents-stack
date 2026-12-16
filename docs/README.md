@@ -24,7 +24,7 @@
 | --- | --- |
 | [Dockerfile](../Dockerfile) and [compose.yml](../compose.yml) | Shared agent image, build arguments, mounts and resource limits |
 | [agentctl](../agentctl) and [instances](../instances/) | Compose entry point and per-instance settings template |
-| [rules](../rules/), [skills](../skills/) and [startup script](../bin/start-agents) | Shared agent instructions, the review skill, and links created at container startup |
+| [rules](../rules/), [skills](../skills/) and [startup script](../bin/start-agents) | Shared agent instructions, the review skills, and links created at container startup |
 | [AGENTS.md](../AGENTS.md) | Commands and constraints for editing this repository |
 | [Egress allowlist](adr/0001-default-deny-egress.md) | Proposed network policy; no proxy in this tree |
 | [reviewer](../reviewer/) | Reviewer service definition, default settings and installer |
