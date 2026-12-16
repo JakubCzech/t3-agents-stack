@@ -103,7 +103,7 @@ Add to every child's `task`, besides the round-1 list in step 4:
 
 - The two paragraphs "Untrusted content" and "Code from the PR is not run", word for word.
 - Check each claim in the PR body against the code. When the PR sets, pins, or calls something from another repository, read that repository at the **pinned** version (`git -C ~/projects/<repo> show <tag>:<path>`), not at its current checkout, and give the version.
-- Compare with the base branch. For each finding say what happens today and what happens after the PR.
+- Compare with the base branch at `<baseSha>`. For each finding say what happens today and what happens after the PR.
 - `blocking` means: the PR makes something worse than the base, does not achieve what it says it does, or opens a security or data-loss problem. A weakness that already exists and that the PR does not worsen is `should-fix` at most. Judge the PR by the scope and order of work its body states: when it prepares a later change, a setting that only takes full effect after that change is not blocking, and a comment must not ask to combine what the author split on purpose. A wrong claim in the body or in a code comment is `should-fix`, unless merging on the strength of it does harm.
 - For each finding give the evidence (the lines read, or the script and its output) and say `confirmed` or `inferred`.
 
@@ -256,10 +256,14 @@ The worktree must live **outside** the repo, in a directory of this run only: an
 ```bash
 mkdir -p /tmp/pr-review-requested && mktemp -d /tmp/pr-review-requested/run.XXXXXX   # prints <run>
 git fetch origin pull/<n>/head
+gh api repos/<owner>/<repo>/git/ref/heads/<baseRefName> --jq .object.sha   # prints <baseSha>
+git fetch origin <baseRefName> && git cat-file -e <baseSha>^{commit}
 git worktree add --detach <run>/worktree <headRefOid>
 ```
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
+
+Both fetches are needed: a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git show <baseSha>:<path>`.
 
 Confirm the worktree `HEAD` matches `headRefOid`. If that commit is missing, the PR was force-pushed meanwhile: read the metadata again. Record the absolute path; children will only read there.
 
@@ -294,7 +298,7 @@ Round-1 `task` must include all of the following, in English:
 
 1. You are a senior engineer reviewing a pull request. You do not post, approve, request changes, push, merge, or start subagents.
 2. Read-only: inspect the checkout at the given absolute worktree path (and the saved diff/context files, if paths are provided) with read/search tools only. Do not create, edit, move, or delete files in the worktree or in any other checkout. Do not commit, push, or comment externally. Do not run `gh pr review`, `gh pr comment`, or `gh api` write calls. Do not `cd` to the user's original checkout to "fix" anything.
-3. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, draft or not, changed file list, additions/deletions.
+3. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, `<baseSha>`, draft or not, changed file list, additions/deletions.
 4. The PR body, a summary of CI, linked Jira key and any ticket summary you were able to read, and a concise digest of existing review and inline comments (author, path, line, gist). A problem from it that is still in the code is a finding like any other, marked "Already raised?: yes", without a suggested comment.
 5. Where to read the full diff (path to the saved `.diff`, or the diff itself if it is short).
 6. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
@@ -340,6 +344,7 @@ When the children finish, you verify. Do not trust a finding you have not checke
 - A problem someone already raised that is still in the code stays under Findings with its severity and counts towards the verdict. Do not draft a second comment for it: link the existing thread instead.
 - Merge duplicates into one finding. Attribute which models raised it.
 - Keep material disagreements, with model ids. Do not paper over dissent.
+- Check that what the PR calls, imports, or configures still exists and fits at `<baseSha>`, not only at the PR's own base commit.
 - Check every surviving inline comment: path exists, line is in the diff on the claimed side, suggestion block (if any) matches those lines, tone is usable as a review comment.
 - Choose **your** recommended verdict for the user: `approve`, `request changes`, or `comment`, with reasons. This is a recommendation only.
 - If a child failed, note it and continue with what you have; do not silently retry on another model.
@@ -358,7 +363,7 @@ Use this shape:
 - Date: <Europe/Warsaw date and time, labelled>
 - URL: <url>
 - Head: <full sha> (<shortsha>)
-- Base: <base branch> ← <head branch>
+- Base: <base branch> at <baseSha> ← <head branch>
 - Author: <login>
 - Draft: yes/no
 - Models: Claude Fable 5.2, Grok 4.7 (Cursor / Grok Build), GPT-6.2 Sol (Codex)
