@@ -36,12 +36,13 @@ done
 chmod +x .hooks/*
 printf '%s\n' '*.sh binary' '*.bin filter=broken' '*.txt diff=driver' >.gitattributes
 echo pointer >data.bin
+printf '[submodule "module"]\n\tpath = module\n\turl = ./module\n\tignore = all\n' >.gitmodules
 echo text >note.txt
 printf '#!/bin/sh\necho ran >>"%s/driver-ran"\ncat "$@"\n' "$work" >driver.sh
 chmod +x driver.sh
 git update-index --add --cacheinfo "160000,$(git rev-parse main),module"
 echo hidden >>deploy.sh
-git add .gitattributes .hooks deploy.sh data.bin note.txt driver.sh && git commit -qm change
+git add .gitattributes .gitmodules .hooks deploy.sh data.bin note.txt driver.sh && git commit -qm change
 head=$(git rev-parse HEAD)
 git update-ref refs/pull/1/head "$head"
 git branch other "$(git commit-tree -m other "main^{tree}")"
@@ -78,12 +79,13 @@ echo call >>"$work/gh-calls"
 [ ! -e "$work/api-fails" ] || [ "\$(wc -l <"$work/gh-calls")" -lt 2 ] || exit 1
 echo main
 GH
-# Moves a ref right after the first look at it.
+# Moves a ref right after the first command named in move-after.
 cat >"$work/bin/git" <<GIT
 #!/bin/sh
 case " \$* " in *" fetch "*) [ ! -e "$work/fetch-fails" ] || { echo "disk full" >&2; exit 128; } ;; esac
 "$real" "\$@" || exit
-case " \$* " in *" ls-remote "*)
+case " \$* " in *" \$(cat "$work/move-after" 2>/dev/null || echo none) "*)
+  unset GIT_OBJECT_DIRECTORY
   if [ -s "$work/move" ]; then "$real" -C "$work/origin" update-ref "\$(cat "$work/move")" "\$("$real" -C "$work/origin" rev-parse other)"; fi ;;
 esac
 GIT
@@ -99,8 +101,12 @@ check "a .gitattributes of the pull request hides nothing" 'grep -qx "+hidden" "
 check "attributes of the user hide nothing" 'grep -qx "+text" "$run/pr.diff"'
 check "a submodule change is in the diff and the file list" 'grep -q "^+Subproject commit" "$run/pr.diff" && grep -q "module$" "$run/files.txt"'
 "$run/git" status --short >/dev/null
-"$run/git" diff "$head^" >/dev/null
-"$run/git" show "$head" >/dev/null
+"$run/git" diff "$head^" "$head" >"$work/later-diff"
+"$run/git" grep -n hidden "$head" >"$work/later-grep" || true
+"$run/git" show "$head" >"$work/later-show"
+shows_all() { grep -qx "+hidden" "$1" && grep -q "^+Subproject commit" "$1"; }
+check "files of the pull request hide nothing after the checkout" 'shows_all "$work/later-diff" && shows_all "$work/later-show" &&
+  grep -q "deploy.sh:2:hidden" "$work/later-grep"'
 GIT_EXTERNAL_DIFF=./driver.sh GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.driver.textconv GIT_CONFIG_VALUE_0=./driver.sh \
   "$run/git" diff "$head^" >"$work/diff" 2>&1 || true
 GIT_PAGER=./driver.sh python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$run/git" show "$head" >"$work/show" </dev/null || true
@@ -113,13 +119,15 @@ check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ 
 rm -rf -- "$run"
 
 stops() { ! snapshot && grep -q "changed meanwhile" "$work/out" && ! grep -q "^head:" "$work/out"; }
-for ref in refs/pull/1/head refs/heads/main; do
+for when in ls-remote fetch; do for ref in refs/pull/1/head refs/heads/main; do
+  echo "$when" >"$work/move-after"
   old=$(git -C "$work/origin" rev-parse "$ref")
   echo "$ref" >"$work/move"
-  check "stops when $ref moves" 'stops'
+  check "stops when $ref moves after $when" 'stops'
   rm -rf -- "$(run_dir)" "$work/move"
   git -C "$work/origin" update-ref "$ref" "$old"
-done
+done; done
+echo ls-remote >"$work/move-after"
 touch "$work/api-fails"
 check "a failed last look is an error, not a move" '! snapshot && ! grep -q -e "changed meanwhile" -e "^head:" "$work/out" &&
   [ "$(wc -l <"$work/gh-calls")" -eq 2 ] && [ "$(git -C "$(run_dir)/checkout" rev-parse HEAD)" = "$head" ]'

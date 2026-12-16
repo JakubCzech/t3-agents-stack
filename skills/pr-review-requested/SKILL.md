@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 says that it cannot be used, `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 says that it cannot be used, `mkdir -p /tmp/pr-review-requested`, clone it with `git clone --no-checkout --template= -c core.hooksPath=/dev/null <url> <directory>` into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory (a hooks path of the user could run files of the repository), run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -264,10 +264,14 @@ cat > "$run/git" <<'GIT'
 #!/bin/sh
 unset $(git rev-parse --local-env-vars) GIT_EXTERNAL_DIFF
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+# A .gitmodules from the PR could hide submodule changes
+case "${1-}" in diff | show | log) sub=$1; shift; set -- "$sub" --ignore-submodules=none "$@" ;; esac
 exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
+# Overrides every .gitattributes: one from the PR could hide text changes as binary
+mkdir -p "$run/checkout/.git/info"; echo '* !diff' > "$run/checkout/.git/info/attributes"
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
   --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules \
@@ -277,9 +281,8 @@ GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI
 # A partial clone can lack files, whatever its settings say: look for every object of the commits compared here
 "$run/git" rev-list --objects --no-walk "$head" "$base_sha" \
   $("$run/git" merge-base --all "$base_sha" "$head") > /dev/null || unusable
-# Before the checkout: a .gitattributes from the PR could hide changes from the diff
-"$run/git" diff -M --ignore-submodules=none --no-color "$base_sha...$head" > "$run/pr.diff"
-"$run/git" diff -M --ignore-submodules=none --numstat "$base_sha...$head" > "$run/files.txt"
+"$run/git" diff -M --no-color "$base_sha...$head" > "$run/pr.diff"
+"$run/git" diff -M --numstat "$base_sha...$head" > "$run/files.txt"
 "$run/git" reset --quiet --hard "$head"
 base_now=$(target); now=$(tips)
 [ "$base_now" = "$base" ] && [ "$now" = "$was" ] || moved
@@ -292,7 +295,7 @@ If the current directory is not a checkout of that repository, look for a matchi
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
-**Git in the worktree** always goes through `<run>/git` (for example `<run>/git show <baseSha>:<path>`), by you and by the children. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
+**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate checkout isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 
@@ -349,6 +352,9 @@ the exact replacement for the commented lines
 approve | request changes | comment
 (one short paragraph of reasons)
 
+## What I checked
+(required, also without findings: files and behaviour read, at which commit, and what was not checked)
+
 ## Findings
 
 ### <id> (blocking | should-fix | nit)
@@ -361,7 +367,7 @@ approve | request changes | comment
 <draft comment body, including a suggestion block when apt>
 ```
 
-If there are no findings, say so and still give a verdict recommendation. If you cannot proceed, return the blocking question and stop. Do not guess.
+If there are no findings, say so and still give a verdict recommendation and what you checked. If you cannot proceed, return the blocking question and stop. Do not guess.
 
 After the three (or fewer) `delegate_task` calls succeed, end the turn and wait to be woken.
 
@@ -480,7 +486,7 @@ Always, including when a child failed or the user stops after the report. First 
 cd / && rm -rf -- <run>
 ```
 
-Remove only the directory this review created, never another one's. If it fails, say so and leave the path in the summary. The report stays.
+If this review also made a temporary clone `/tmp/pr-review-requested/clone.XXXXXX`, in any mode, remove that directory the same way, after `<run>`, which reads from it. Remove only directories this review created under `/tmp/pr-review-requested/`, never another review's and never a clone in `~/projects`. If it fails, say so and leave the path in the summary. The report stays.
 
 ## GitHub CLI compatibility (gh 2.46)
 
