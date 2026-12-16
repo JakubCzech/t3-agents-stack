@@ -246,6 +246,7 @@ The checkout must live **outside** the repo, in a directory of this run only: an
 
 ```bash
 set -eu
+moved() { echo "the PR or its target changed meanwhile"; exit 1; }
 n=<n> repo=<owner>/<repo>
 mkdir -p /tmp/pr-review-requested
 run=$(mktemp -d /tmp/pr-review-requested/run.XXXXXX); echo "run: $run"
@@ -255,14 +256,15 @@ src=$(git rev-parse --show-toplevel) url=$(git remote get-url origin)
 # A clone of its own, not a worktree: the user's hooks path and filters could run files that come with the PR
 git clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" "$run/checkout"
 cd "$run/checkout"; git remote set-url origin "$url"
-git fetch origin "refs/pull/$n/head"
+git fetch origin "refs/pull/$n/head"; [ "$(git rev-parse FETCH_HEAD)" = "$head" ] || moved
 git fetch origin "refs/heads/$base"; base_sha=$(git rev-parse FETCH_HEAD)
 # Before the checkout: a .gitattributes from the PR could hide changes from the diff
 git diff -M --no-ext-diff --no-textconv --no-color "$base_sha...$head" > "$run/pr.diff"
 git diff -M --numstat "$base_sha...$head" > "$run/files.txt"
-git reset --quiet --hard "$head"
+# Without the global configuration: its filters (Git LFS) would run on files of the PR
+GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git reset --quiet --hard "$head"
 tip=$(git ls-remote origin "refs/heads/$base")
-[ "$(pr)" = "$now" ] && [ "${tip%%[[:space:]]*}" = "$base_sha" ] || { echo "the PR or its target changed meanwhile"; exit 1; }
+[ "$(pr)" = "$now" ] && [ "${tip%%[[:space:]]*}" = "$base_sha" ] || moved
 echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
 ```
 
