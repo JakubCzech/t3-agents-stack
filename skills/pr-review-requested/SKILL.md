@@ -119,10 +119,9 @@ The verdict follows from verified findings, not from a vote. Two models agreeing
 
 ### Requested again
 
-Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR. Compare its `Head:`, base branch (`Base:`) and `Diff SHA-256:` with the values saved in step 2.
+Look for earlier reports in `~/.config/dev-rules/pr-reviews/<owner>/<repo>/<pr>/` and take the newest whose `URL:` is this PR.
 
-- All three equal: do not start the panel. Repeat the earlier recommendation and comments, and say that nothing changed since.
-- Otherwise, also when the report lacks one of them: full review of the whole current diff, with the earlier verified findings as extra context. Each child says for every earlier finding whether it is fixed, still open, or no longer applies. If the earlier head is an ancestor of the new one, name the new commits so the children look there first, but never narrow the review to them: the base can move too.
+Always run the full panel on the whole current diff; never repeat an earlier verdict without it, since the target branch can change while the PR does not. Give the children the earlier verified findings as extra context. Each child says for every one of them whether it is fixed, still open, or no longer applies. If the head is the same as in the earlier report, say so in the reply. If the earlier head is an ancestor of the new one, name the new commits so the children look there first.
 
 ### Reply
 
@@ -213,11 +212,11 @@ gh pr view <n> --json number,title,body,url,state,isDraft,author,baseRefName,hea
 **Diff.** Fetch it once, before the panel starts, into the report directory. The panel, the line checks in step 5, and the report all use this file:
 
 ```bash
-gh pr diff <n> --color=never > <diff file> && sha256sum <diff file>
+gh pr diff <n> --color=never > <diff file>
 gh pr view <n> --json headRefOid,baseRefName,changedFiles   # must still match the metadata
 ```
 
-If a command fails, the PR changed meanwhile, or the file is empty while `changedFiles` is not 0, gather the context again. If it keeps failing, report it and stop. If the file is empty and `changedFiles` is 0, say that the PR has no changes and stop. Keep the hash for the report.
+If a command fails, the PR changed meanwhile, or the file is empty while `changedFiles` is not 0, gather the context again. If it keeps failing, report it and stop. If the file is empty and `changedFiles` is 0, say that the PR has no changes and stop.
 
 Do not pass `--name-only` (newer than 2.46). Changed paths come from the `files` JSON field.
 
@@ -360,7 +359,6 @@ Use this shape:
 - URL: <url>
 - Head: <full sha> (<shortsha>)
 - Base: <base branch> ← <head branch>
-- Diff SHA-256: <from step 2, of the diff the panel got; never fetched again here>
 - Author: <login>
 - Draft: yes/no
 - Models: Claude Fable 5.2, Grok 4.7 (Cursor / Grok Build), GPT-6.2 Sol (Codex)
