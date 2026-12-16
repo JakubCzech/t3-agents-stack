@@ -259,11 +259,12 @@ git fetch origin "refs/heads/$base"; base_sha=$(git rev-parse FETCH_HEAD)
 git diff --no-ext-diff --no-textconv --no-color "$base_sha...$head" > "$run/pr.diff"
 git diff --numstat "$base_sha...$head" > "$run/files.txt"
 git reset --quiet --hard "$head"
-[ "$(pr)" = "$now" ] || { echo "the PR changed meanwhile"; exit 1; }
+tip=$(git ls-remote origin "refs/heads/$base")
+[ "$(pr)" = "$now" ] && [ "${tip%%[[:space:]]*}" = "$base_sha" ] || { echo "the PR or its target changed meanwhile"; exit 1; }
 echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
 ```
 
-`<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the script fails, or the printed head or base differs from the metadata of step 2, clean up `<run>` as in step 6 and start again at step 2, so that the CI results and file list belong to the same head. `files.txt` lists every changed file; one with `-` for its counts is binary and shows no lines in the diff, so inspect it separately and name it in the report. If the diff is empty, say that the PR has no changes, clean up, and stop.
+`<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the script fails, or the printed head, the base, or the number of lines in `files.txt` differs from `headRefOid`, `baseRefName`, or `changedFiles` of step 2, clean up `<run>` as in step 6 and start again at step 2, so that the CI results and file list belong to the same head. `files.txt` lists every changed file; one with `-` for its counts is binary and shows no lines in the diff, so inspect it separately and name it in the report. If the diff is empty, say that the PR has no changes, clean up, and stop.
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
@@ -348,7 +349,7 @@ When the children finish, you verify. Do not trust a finding you have not checke
 - Merge duplicates into one finding. Attribute which models raised it.
 - Keep material disagreements, with model ids. Do not paper over dissent.
 - Check the PR against the code at `<baseSha>`, not only at the PR's own base commit: what it calls or configures, and the data and behaviour it relies on.
-- Read the PR's head, base branch, and `gh pr diff` again now. If they moved since the snapshot, say so in the report and the reply, and draft inline comments only for lines that are still in the current diff.
+- Before you draft comments, run the step 3 script once more (its own `<run>`, cleaned up in step 6 too). If it prints the same head and baseSha, go on. Otherwise the PR or its target moved during the review: check every finding again in the new snapshot, both that the problem is still there and that its line is in the new diff. Offer only comments that pass. Keep the others in the report, marked as found in the earlier version, and name both heads in the reply. Say that the new commits themselves were not reviewed by the panel.
 - Check every surviving inline comment: path exists, line is in the diff on the claimed side, suggestion block (if any) matches those lines, tone is usable as a review comment.
 - Choose **your** recommended verdict for the user: `approve`, `request changes`, or `comment`, with reasons. This is a recommendation only.
 - If a child failed, note it and continue with what you have; do not silently retry on another model.
@@ -452,7 +453,7 @@ git worktree remove --force <run>/worktree
 rm -r <run>
 ```
 
-Run these from the main checkout, not from inside the worktree. If remove fails, say so and leave the path in the summary so it can be deleted later. Remove only the `<run>` directory this run created, never another run's. The report file stays; only the worktree is temporary.
+Run these from the main checkout, not from inside the worktree. If remove fails, say so and leave the path in the summary so it can be deleted later. Do this for every `<run>` this review created, never for another review's. The report file stays; only the worktree is temporary.
 
 ## GitHub CLI compatibility (gh 2.46)
 
