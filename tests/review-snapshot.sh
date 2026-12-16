@@ -37,7 +37,7 @@ chmod +x .hooks/*
 printf '%s\n' '*.sh binary' '*.bin filter=broken' '*.txt diff=driver' >.gitattributes
 echo pointer >data.bin
 printf '[submodule "module"]\n\tpath = module\n\turl = ./module\n\tignore = all\n' >.gitmodules
-echo text >note.txt
+printf '%s\n' text 'cc -O2' >note.txt
 printf '#!/bin/sh\necho ran >>"%s/driver-ran"\ncat "$@"\n' "$work" >driver.sh
 chmod +x driver.sh
 git update-index --add --cacheinfo "160000,$(git rev-parse main),module"
@@ -115,9 +115,11 @@ refuses() { ! "$run/git" "$@" >/dev/null 2>"$work/refused" && grep -q "^not avai
 cp "$run/pr.diff" "$work/saved.diff"
 check "the wrapper refuses options that write or start a program" 'refuses diff "--output=$run/pr.diff" "$head^" && refuses show --outp "$run/pr.diff" &&
   refuses grep -O./driver.sh text && refuses grep -nO./driver.sh text && refuses grep --open-files=./driver.sh text &&
+  refuses grep -e -- -O./driver.sh && refuses grep -ne -- -O./driver.sh && refuses grep -f -e -O./driver.sh &&
+  refuses diff -S -- "--output=$run/pr.diff" &&
   cmp -s "$run/pr.diff" "$work/saved.diff" && [ ! -e "$work/driver-ran" ]'
-check "the wrapper still finds a pattern with a capital O and takes odd paths after --" '! "$run/git" grep -e NOWHERE 2>&1 | grep -q . &&
-  "$run/git" diff "$head^" "$head" -- --output=x'
+check "the wrapper takes any pattern after -e and odd paths after ./" '"$run/git" grep -e -O2 -- note.txt | grep -qx "note.txt:cc -O2" &&
+  "$run/git" diff "$head^" "$head" -- ./--output=x'
 check "the wrapper refuses to change the checkout" 'refuses reset --hard "$head^" && refuses clone . "$work/copy" && [ "$("$run/git" rev-parse HEAD)" = "$head" ]'
 check "the wrapper refuses other commands" '! "$run/git" format-patch -1 2>/dev/null && ! "$run/git" -p show 2>/dev/null && [ -z "$("$run/git" status --short)" ]'
 check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ] &&

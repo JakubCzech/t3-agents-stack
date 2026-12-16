@@ -265,13 +265,15 @@ cat > "$run/git" <<'GIT'
 unset $(git rev-parse --local-env-vars) GIT_EXTERNAL_DIFF
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_OPTIONAL_LOCKS=0
 refuse() { echo "not available here: git $*" >&2; exit 2; }
-sub=${1-}
+sub=${1-} prev=
 for arg; do
-  case "$sub $arg" in
-    *" --") break ;;
-    # These write a file or start a program
-    *" --o" | *" --ou"* | "grep --op"* | "grep -O"* | "grep -"[!-]*O*) refuse "$sub $arg" ;;
+  # Only the pattern right after -e is free text. "--" does not end the check: it can be the value of an option.
+  if [ "$sub $prev" = "grep -e" ]; then prev=; continue; fi
+  case "$sub:$arg" in
+    # These write a file, start a program, or (-f) could take the next option as their value
+    *:--o | *:--ou* | grep:--op* | grep:-[fO]* | grep:-[!-]*[fO]*) refuse "$sub $arg" ;;
   esac
+  prev=$arg
 done
 case "$sub" in
   # A .gitmodules from the PR could hide submodule changes
@@ -310,7 +312,7 @@ If the current directory is not a checkout of that repository, look for a matchi
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
-**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. It allows only the commands a review needs to read, and refuses options that write a file or start a program (in `grep`, give a pattern with a capital O after `-e` and a space). Put `--` before paths, since the PR chooses their names. It prevents accidents and is not a sandbox: the read-only rules still hold. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
+**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. It allows only the commands a review needs to read, and refuses options that write a file or start a program (in `grep`, give the pattern after `-e` and a space). Put `--` before paths, since the PR chooses their names, and `./` before a path that starts with a dash. It prevents accidents and is not a sandbox: the read-only rules still hold. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate checkout isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 
