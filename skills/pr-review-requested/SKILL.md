@@ -264,8 +264,13 @@ cat > "$run/git" <<'GIT'
 #!/bin/sh
 unset $(git rev-parse --local-env-vars) GIT_EXTERNAL_DIFF
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
-# A .gitmodules from the PR could hide submodule changes
-case "${1-}" in diff | show | log) sub=$1; shift; set -- "$sub" --ignore-submodules=none "$@" ;; esac
+case "${1-}" in
+  # A .gitmodules from the PR could hide submodule changes
+  diff | diff-tree | diff-index | diff-files | show | log | status)
+    sub=$1; shift; set -- "$sub" --ignore-submodules=none "$@" ;;
+  grep | blame | cat-file | ls-files | ls-tree | merge-base | rev-list | rev-parse | clone | reset) ;;
+  *) echo "not available here: git ${1-}" >&2; exit 2 ;;
+esac
 exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
@@ -295,7 +300,7 @@ If the current directory is not a checkout of that repository, look for a matchi
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
-**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
+**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. It allows only the commands a review needs to read; `clone` and `reset` are for this script alone. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate checkout isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 

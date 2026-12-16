@@ -102,14 +102,16 @@ check "attributes of the user hide nothing" 'grep -qx "+text" "$run/pr.diff"'
 check "a submodule change is in the diff and the file list" 'grep -q "^+Subproject commit" "$run/pr.diff" && grep -q "module$" "$run/files.txt"'
 "$run/git" status --short >/dev/null
 "$run/git" diff "$head^" "$head" >"$work/later-diff"
+"$run/git" diff-tree -p "$head" >"$work/later-tree"
 "$run/git" grep -n hidden "$head" >"$work/later-grep" || true
 "$run/git" show "$head" >"$work/later-show"
 shows_all() { grep -qx "+hidden" "$1" && grep -q "^+Subproject commit" "$1"; }
-check "files of the pull request hide nothing after the checkout" 'shows_all "$work/later-diff" && shows_all "$work/later-show" &&
+check "files of the pull request hide nothing after the checkout" 'shows_all "$work/later-diff" && shows_all "$work/later-show" && shows_all "$work/later-tree" &&
   grep -q "deploy.sh:2:hidden" "$work/later-grep"'
 GIT_EXTERNAL_DIFF=./driver.sh GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.driver.textconv GIT_CONFIG_VALUE_0=./driver.sh \
   "$run/git" diff "$head^" >"$work/diff" 2>&1 || true
 GIT_PAGER=./driver.sh python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$run/git" show "$head" >"$work/show" </dev/null || true
+check "the wrapper refuses other commands" '! "$run/git" format-patch -1 2>/dev/null && ! "$run/git" -p show 2>/dev/null && [ -z "$("$run/git" status --short)" ]'
 check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ] &&
   grep -q "^+text" "$work/diff" && grep -q "+text" "$work/show"'
 check "no hook of the pull request runs, also for later commands" '[ -x "$run/checkout/.hooks/post-checkout" ] && [ ! -e "$work/hook-ran" ]'
