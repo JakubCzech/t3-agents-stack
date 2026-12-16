@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 finds it shallow or partial, `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -251,24 +251,27 @@ n=<n> repo=<owner>/<repo>
 mkdir -p /tmp/pr-review-requested
 run=$(mktemp -d /tmp/pr-review-requested/run.XXXXXX); echo "run: $run"
 src=$(git rev-parse --show-toplevel); echo "clone: $src"
+if [ "$(git rev-parse --is-shallow-repository)" = true ] || git config --get-regexp '^remote\..*\.promisor$' >/dev/null; then
+  echo "this clone is shallow or partial"; exit 1
+fi
 target() { gh api "repos/$repo/pulls/$n" --jq .base.ref; }
 tips() { git -C "$src" ls-remote origin "refs/pull/$n/head" "refs/heads/$base"; }
 tip() { printf '%s\n' "$was" | awk -v ref="$1" '$2 == ref { print $1 }'; }
-# Network commands use the clone and its login settings. They change no ref there.
 base=$(target); was=$(tips); head=$(tip "refs/pull/$n/head") base_sha=$(tip "refs/heads/$base")
 [ -n "$head" ] && [ -n "$base_sha" ] || { echo "origin does not have the PR or its target branch"; exit 1; }
-git -C "$src" fetch --quiet --no-write-fetch-head --refmap= --no-tags --no-auto-gc --no-recurse-submodules \
-  origin "refs/pull/$n/head" "refs/heads/$base"
-# Everything else reads a clone of its own, without the user's Git settings: hooks, filters, and diff drivers
-# from there could run files of the PR or hide changes.
+# The PR is read in a clone of its own, without the user's Git settings: hooks, filters, pagers, and diff
+# drivers from there could run files of the PR, and attributes could hide changes.
 cat > "$run/git" <<'GIT'
 #!/bin/sh
-unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_EXTERNAL_DIFF
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
-exec git -C "${0%/*}/checkout" "$@"
+unset $(git rev-parse --local-env-vars) GIT_EXTERNAL_DIFF
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
+exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
+# Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
+GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" fetch --quiet --no-write-fetch-head --refmap= \
+  --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base"
 "$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # Before the checkout: a .gitattributes from the PR could hide changes from the diff
 "$run/git" diff -M --ignore-submodules=none --no-color "$base_sha...$head" > "$run/pr.diff"
@@ -281,7 +284,7 @@ echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/p
 
 `<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the printed head or base differs from `headRefOid` or `baseRefName` of step 2, or the script says that something changed meanwhile, clean up `<run>` as in step 6 and start again at step 2, so that the CI results and file list belong to the same head. Do this at most twice. On any other error (login, network, disk), or when it still changes, clean up, report the error, and stop. `files.txt` lists every changed file; one with `-` for its counts is binary and shows no lines in the diff, so inspect it separately and name it in the report. If the diff is empty, say that the PR has no changes, clean up, and stop.
 
-If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's directories under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
+If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, or the script says that it is shallow or partial, ask the user (an automatic run makes a temporary full clone, see "Input and limits"). Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's directories under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
