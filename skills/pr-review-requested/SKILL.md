@@ -257,12 +257,13 @@ The worktree must live **outside** the repo, in a directory of this run only: an
 mkdir -p /tmp/pr-review-requested && mktemp -d /tmp/pr-review-requested/run.XXXXXX   # prints <run>
 git fetch origin pull/<n>/head
 git worktree add --detach <run>/worktree <headRefOid>
-git -C <run>/worktree fetch origin 'refs/heads/<baseRefName>' && git -C <run>/worktree rev-parse FETCH_HEAD   # prints <baseSha>
+base=$(gh pr view <n> -R <owner>/<repo> --json baseRefName --jq .baseRefName)   # never paste a branch name into a command
+git -C <run>/worktree fetch origin "refs/heads/$base" && git -C <run>/worktree rev-parse FETCH_HEAD   # prints <baseSha>
 ```
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
-Run the second fetch inside the worktree, which has a `FETCH_HEAD` of its own that no other run overwrites. If it fails, retry, then report it and stop. It is needed because a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git -C <run>/worktree show <baseSha>:<path>`.
+Run the last three lines in one shell call. The second fetch runs inside the worktree, which has a `FETCH_HEAD` of its own that no other run overwrites. If it fails, retry, then report it and stop. It is needed because a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git -C <run>/worktree show <baseSha>:<path>`.
 
 Confirm the worktree `HEAD` matches `headRefOid`. If that commit is missing, the PR was force-pushed meanwhile: read the metadata again. Record the absolute path; children will only read there.
 
@@ -300,7 +301,7 @@ Round-1 `task` must include all of the following, in English:
 3. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, `<baseSha>`, draft or not, changed file list, additions/deletions.
 4. The PR body, a summary of CI, linked Jira key and any ticket summary you were able to read, and a concise digest of existing review and inline comments (author, path, line, gist). A problem from it that is still in the code is a finding like any other, marked "Already raised?: yes", without a suggested comment.
 5. Where to read the full diff (path to the saved `.diff`, or the diff itself if it is short).
-6. The target branch as it is now: `git -C <worktree> show <baseSha>:<path>` and `git -C <worktree> grep <text> <baseSha>`. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
+6. The target branch as it is now: `git -C <worktree> show <baseSha>:<path>` and `git -C <worktree> grep -F -e '<text>' <baseSha> --`. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
 7. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
 8. Line numbers: each inline finding must cite `path`, `line`, and `side` (`RIGHT` for added or context lines in the new file, `LEFT` for deleted lines). The line must appear in the diff, or GitHub will reject the comment. For a multi-line remark, also give `start_line` (and `start_side` if needed). If a note is not tied to a diff line, put it in the overall review body, not as an inline comment.
 9. Suggested comments are drafts for the human reviewer (the user) to paste. Write them in English, in a professional first-person review voice ("this will break … if …"), not as an assistant talking to the user. Where a concrete replacement is appropriate, include a GitHub suggestion block:
