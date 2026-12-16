@@ -250,21 +250,32 @@ moved() { echo "the PR or its target changed meanwhile"; exit 1; }
 n=<n> repo=<owner>/<repo>
 mkdir -p /tmp/pr-review-requested
 run=$(mktemp -d /tmp/pr-review-requested/run.XXXXXX); echo "run: $run"
-pr() { gh api "repos/$repo/pulls/$n" --jq '.head.sha + " " + .base.ref'; }
-now=$(pr); head=${now%% *} base=${now#* }
-src=$(git rev-parse --show-toplevel) url=$(git remote get-url origin)
-# A clone of its own, not a worktree: the user's hooks path and filters could run files that come with the PR
-git clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" "$run/checkout"
-cd "$run/checkout"; git remote set-url origin "$url"
-git fetch origin "refs/pull/$n/head"; [ "$(git rev-parse FETCH_HEAD)" = "$head" ] || moved
-git fetch origin "refs/heads/$base"; base_sha=$(git rev-parse FETCH_HEAD)
+src=$(git rev-parse --show-toplevel); echo "clone: $src"
+target() { gh api "repos/$repo/pulls/$n" --jq .base.ref; }
+tips() { git -C "$src" ls-remote origin "refs/pull/$n/head" "refs/heads/$base"; }
+tip() { printf '%s\n' "$was" | awk -v ref="$1" '$2 == ref { print $1 }'; }
+# Network commands use the clone and its login settings. They change no ref there.
+base=$(target); was=$(tips); head=$(tip "refs/pull/$n/head") base_sha=$(tip "refs/heads/$base")
+[ -n "$head" ] && [ -n "$base_sha" ] || { echo "origin does not have the PR or its target branch"; exit 1; }
+git -C "$src" fetch --quiet --no-write-fetch-head --refmap= --no-tags --no-auto-gc --no-recurse-submodules \
+  origin "refs/pull/$n/head" "refs/heads/$base"
+# Everything else reads a clone of its own, without the user's Git settings: hooks, filters, and diff drivers
+# from there could run files of the PR or hide changes.
+cat > "$run/git" <<'GIT'
+#!/bin/sh
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_EXTERNAL_DIFF
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+exec git -C "${0%/*}/checkout" "$@"
+GIT
+chmod +x "$run/git"; mkdir "$run/checkout"
+"$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
+"$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # Before the checkout: a .gitattributes from the PR could hide changes from the diff
-git diff -M --no-ext-diff --no-textconv --no-color "$base_sha...$head" > "$run/pr.diff"
-git diff -M --numstat "$base_sha...$head" > "$run/files.txt"
-# Without the global configuration: its filters (Git LFS) would run on files of the PR
-GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git reset --quiet --hard "$head"
-tip=$(git ls-remote origin "refs/heads/$base")
-[ "$(pr)" = "$now" ] && [ "${tip%%[[:space:]]*}" = "$base_sha" ] || moved
+"$run/git" diff -M --ignore-submodules=none --no-color "$base_sha...$head" > "$run/pr.diff"
+"$run/git" diff -M --ignore-submodules=none --numstat "$base_sha...$head" > "$run/files.txt"
+"$run/git" reset --quiet --hard "$head"
+base_now=$(target); now=$(tips)
+[ "$base_now" = "$base" ] && [ "$now" = "$was" ] || moved
 echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
 ```
 
@@ -273,6 +284,8 @@ echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/p
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's directories under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
+
+**Git in the worktree** always goes through `<run>/git` (for example `<run>/git show <baseSha>:<path>`), by you and by the children. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate checkout isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 
@@ -309,7 +322,7 @@ Round-1 `task` must include all of the following, in English:
 4. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, `<baseSha>`, draft or not, changed file list, additions/deletions.
 5. The PR body, a summary of CI, linked Jira key and any ticket summary you were able to read, and a concise digest of existing review and inline comments (author, path, line, gist). A problem from it that is still in the code is a finding like any other, marked "Already raised?: yes", without a suggested comment.
 6. Where to read the full diff (path to the saved `.diff`, or the diff itself if it is short).
-7. The target branch as it is now: read and search the tree of `<baseSha>` with read-only Git commands in the worktree (`git show`, `git grep`), not the files checked out there. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
+7. The target branch as it is now: read and search the tree of `<baseSha>` with `<run>/git show` and `<run>/git grep` (give the full path), not the files checked out there. Never run plain `git` in the worktree: it would use the user's settings, which can run files of the PR. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
 8. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
 9. Line numbers: each inline finding must cite `path`, `line`, and `side` (`RIGHT` for added or context lines in the new file, `LEFT` for deleted lines). The line must appear in the diff, or GitHub will reject the comment. For a multi-line remark, also give `start_line` (and `start_side` if needed). If a note is not tied to a diff line, put it in the overall review body, not as an inline comment.
 10. Suggested comments are drafts for the human reviewer (the user) to paste. Write them in English, in a professional first-person review voice ("this will break … if …"), not as an assistant talking to the user. Where a concrete replacement is appropriate, include a GitHub suggestion block:
@@ -356,7 +369,7 @@ When the children finish, you verify. Do not trust a finding you have not checke
 - Check the PR against the code at `<baseSha>`, not only at the PR's own base commit: what it calls or configures, and the data and behaviour it relies on.
 - The verdict, the comments, their line numbers, and `commit_id` all belong to the snapshot the panel reviewed. Name its head in the report and the reply. Before you draft comments, read once more the PR's head, its base branch, and the tip of that branch. Do not start the panel again by yourself.
   - Head or base branch changed: write the report for the reviewed version, but offer no comments to post, no PENDING command, and no approval. In the reply give the findings in one line each, and say that the PR changed to `<new head>` during the review and the new version waits for a review the user can ask for in this thread.
-  - Only the tip of the base branch moved: fetch it in the worktree, compare `git merge-base --all <baseSha> <head>` with `git merge-base --all <new tip> <head>`, and read `git diff <baseSha> <new tip>` yourself. If both commands succeed and print the same single commit, and nothing in that diff touches what the PR changes, calls, configures, or relies on, go on, name both commits and this check in the reply, and drop comments whose line is no longer in `gh pr diff`. Otherwise, or when you cannot tell, treat it like a changed head.
+  - Only the tip of the base branch moved: fetch it with the `fetch` command of step 3 from the same clone, compare `<run>/git merge-base --all <baseSha> <head>` with `<run>/git merge-base --all <new tip> <head>`, and read `<run>/git diff <baseSha> <new tip>` yourself. If both commands succeed and print the same single commit, and nothing in that diff touches what the PR changes, calls, configures, or relies on, go on, name both commits and this check in the reply, and drop comments whose line is no longer in `gh pr diff`. Otherwise, or when you cannot tell, treat it like a changed head.
   - The check fails: treat it like a changed head, and say that the current version could not be read.
 - Check every surviving inline comment: path exists, line is in the diff on the claimed side, suggestion block (if any) matches those lines, tone is usable as a review comment.
 - Choose **your** recommended verdict for the user: `approve`, `request changes`, or `comment`, with reasons. This is a recommendation only.
@@ -472,7 +485,7 @@ The user may be on `gh` 2.46 (April 2024). These are confirmed or conservative c
 | Find PRs in this repo | `gh pr list --search "review-requested:@me" --state open` (`--search` is old) | Same query string |
 | Direct requests only | raw qualifier `user-review-requested:@me` | There is no `--user-review-requested` flag |
 | PR metadata | `gh pr view --json` with the field list in step 2 | If a field is unknown, drop it and retry. Do not require `fullDatabaseId`, `baseRefOid`, or `closingIssuesReferences` (newer than 2.46 or easy to do without). |
-| Diff | `git diff <baseSha>...<head>` in the worktree (step 3) | `gh pr diff` gives no commit ids, so it can drift from the checkout. |
+| Diff | `<run>/git diff <baseSha>...<head>` (step 3) | `gh pr diff` gives no commit ids, so it can drift from the checkout. |
 | CI | `gh pr view --json statusCheckRollup` and/or `gh pr checks <n>` (text) | Do not use `gh pr checks --json` as the primary path; that flag landed in 2.50. If a newer `gh` is present, `--json` is optional. Never `--watch`. |
 | Inline comments | `gh api --paginate repos/.../pulls/<n>/comments` | `gh pr view --json comments` is conversation comments only; `reviews` is review bodies, not line comments. |
 | Checkout | the script in step 3 | Never `gh pr checkout` (it would change the current branch). Do not rely on `gh pr checkout --detach`. |

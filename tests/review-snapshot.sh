@@ -31,36 +31,53 @@ for hook in post-index-change post-checkout; do
   printf '#!/bin/sh\necho ran >>"%s/hook-ran"\n' "$work" >".hooks/$hook"
 done
 chmod +x .hooks/*
-printf '%s\n' '*.sh binary' '*.bin filter=broken' >.gitattributes
+printf '%s\n' '*.sh binary' '*.bin filter=broken' '*.txt diff=driver' >.gitattributes
 echo pointer >data.bin
+echo text >note.txt
+printf '#!/bin/sh\necho ran >>"%s/driver-ran"\ncat "$1"\n' "$work" >driver.sh
+chmod +x driver.sh
+git update-index --add --cacheinfo "160000,$(git rev-parse main),module"
 echo hidden >>deploy.sh
-git add . && git commit -qm change
+git add .gitattributes .hooks deploy.sh data.bin note.txt driver.sh && git commit -qm change
 head=$(git rev-parse HEAD)
 git update-ref refs/pull/1/head "$head"
-git checkout -q main
+git branch other "$(git commit-tree -m other "main^{tree}")"
+git checkout -q -f main
 
 # The user runs hooks from a path inside each checkout and has a filter that fails, like Git LFS without the object.
 git clone -q "$work/origin" "$work/user"
+git commit -q --allow-empty -m "main moved on since the clone"
 cd "$work/user"
 git config core.hooksPath .hooks
 git config --global core.hooksPath .hooks
 git config --global filter.broken.smudge false
 git config --global filter.broken.clean cat
 git config --global filter.broken.required true
+git config --global diff.driver.textconv ./driver.sh
+git config --global diff.ignoreSubmodules all
+# Only this clone knows how to reach the origin, like a login set for one repository.
+git remote set-url origin example:origin
+git config "url.$work/origin.insteadOf" example:origin
+# shellcheck disable=SC2034
+refs=$(git for-each-ref)
 mkdir "$work/bin"
-cat >"$work/bin/gh" <<'GH'
+real=$(command -v git)
+cat >"$work/bin/gh" <<GH
 #!/bin/sh
-echo "$(cat "$STUB/head") main"
-[ ! -e "$STUB/moves" ] || echo 0000000000000000000000000000000000000000 >"$STUB/head"
+echo call >>"$work/gh-calls"
+[ ! -e "$work/api-fails" ] || [ "\$(wc -l <"$work/gh-calls")" -lt 2 ] || exit 1
+echo main
 GH
+# Moves a ref right after the first look at it.
 cat >"$work/bin/git" <<GIT
 #!/bin/sh
-if [ "\$1" = ls-remote ] && [ -e "$work/base-moves" ]; then "$(command -v git)" -C "$work/origin" update-ref refs/heads/main "$head"; fi
-exec "$(command -v git)" "\$@"
+"$real" "\$@" || exit
+case " \$* " in *" ls-remote "*)
+  if [ -s "$work/move" ]; then "$real" -C "$work/origin" update-ref "\$(cat "$work/move")" "\$("$real" -C "$work/origin" rev-parse other)"; fi ;;
+esac
 GIT
 chmod +x "$work/bin/gh" "$work/bin/git"
-echo "$head" >"$work/head"
-snapshot() { STUB=$work PATH=$work/bin:$PATH bash "$work/snapshot.sh" >"$work/out" 2>&1; }
+snapshot() { rm -f "$work/gh-calls"; PATH=$work/bin:$PATH bash "$work/snapshot.sh" >"$work/out" 2>&1; }
 run_dir() { sed -n 's/^run: //p' "$work/out"; }
 
 check "takes a snapshot" 'snapshot'
@@ -68,25 +85,26 @@ run=$(run_dir)
 check "prints the head" 'grep -qx "head: $head" "$work/out"'
 check "the checkout is the head of the pull request" '[ "$(git -C "$run/checkout" rev-parse HEAD)" = "$head" ]'
 check "a .gitattributes of the pull request hides nothing" 'grep -qx "+hidden" "$run/pr.diff"'
-git -C "$run/checkout" status --short >/dev/null
-git -C "$run/checkout" diff >/dev/null
+check "a submodule change is in the diff and the file list" 'grep -q "^+Subproject commit" "$run/pr.diff" && grep -q "module$" "$run/files.txt"'
+"$run/git" status --short >/dev/null
+"$run/git" diff "$head^" >/dev/null
+"$run/git" show "$head" >/dev/null
+check "no diff driver of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ]'
 check "no hook of the pull request runs, also for later commands" '[ -x "$run/checkout/.hooks/post-checkout" ] && [ ! -e "$work/hook-ran" ]'
 check "a filter of the user does not stop the checkout" 'grep -qx pointer "$run/checkout/data.bin"'
-check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git branch --show-current)" = main ]'
+check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git branch --show-current)" = main ] && [ "$(git for-each-ref)" = "$refs" ] && [ ! -e .git/FETCH_HEAD ]'
 rm -rf -- "$run"
 
 stops() { ! snapshot && grep -q "changed meanwhile" "$work/out" && ! grep -q "^head:" "$work/out"; }
-echo 1111111111111111111111111111111111111111 >"$work/head"
-check "stops when the fetched head is not the one GitHub named" 'stops'
-rm -rf -- "$(run_dir)"
-echo "$head" >"$work/head"
-touch "$work/moves"
-check "stops when the pull request changes meanwhile" 'stops'
-rm -rf -- "$(run_dir)"
-rm "$work/moves"
-echo "$head" >"$work/head"
-touch "$work/base-moves"
-check "stops when only the target branch moves" 'stops'
+for ref in refs/pull/1/head refs/heads/main; do
+  old=$(git -C "$work/origin" rev-parse "$ref")
+  echo "$ref" >"$work/move"
+  check "stops when $ref moves" 'stops'
+  rm -rf -- "$(run_dir)" "$work/move"
+  git -C "$work/origin" update-ref "$ref" "$old"
+done
+touch "$work/api-fails"
+check "a failed last look is an error, not a move" '! snapshot && ! grep -q -e "changed meanwhile" -e "^head:" "$work/out"'
 run=$(run_dir)
 
 if [ "$fails" != 0 ]; then
