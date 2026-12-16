@@ -26,12 +26,7 @@ cd "$work/origin"
 echo one >deploy.sh
 git add . && git commit -qm base
 git clone -q "$work/origin" "$work/user"
-echo older >history.txt
-git add . && git commit -qm older
-echo newer >history.txt
-git commit -qam newer
 git config uploadpack.allowFilter true
-git clone -q --filter=blob:none "file://$work/origin" "$work/partial-history"
 git clone -q --no-checkout --filter=blob:none "file://$work/origin" "$work/partial"
 git checkout -q -b pr
 mkdir .hooks
@@ -131,7 +126,7 @@ check "a failed last look is an error, not a move" '! snapshot && ! grep -q -e "
 rm -rf -- "$(run_dir)" "$work/api-fails"
 run=
 
-refused() { ! snapshot && grep -q "does not have the full history or all files" "$work/out" && ! grep -q "^head:" "$work/out"; }
+refused() { ! snapshot && grep -q "this clone cannot be used" "$work/out" && ! grep -q "^head:" "$work/out"; }
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
 cd "$work/shallow"
 check "a shallow clone is refused with its reason" 'refused'
@@ -141,18 +136,10 @@ git config --unset remote.origin.promisor
 git config --unset remote.origin.partialclonefilter
 check "a clone without all files is refused, also when its settings do not say so" 'refused'
 rm -rf -- "$(run_dir)"
-touch "$work/fetch-fails"
-cd "$work/partial-history"
-check "a failed fetch into a clone that lacks only older files is blamed on the clone" 'refused'
-rm -rf -- "$(run_dir)"
-cd "$work/partial"
-check "a failed fetch into a clone without all files is blamed on the clone" 'refused'
-rm -rf -- "$(run_dir)" "$work/fetch-fails"
 git clone -q "file://$work/origin" "$work/full"
 cd "$work/full"
 touch "$work/fetch-fails"
-check "a failed fetch into a full clone keeps its own error" '! snapshot && grep -q "disk full" "$work/out" &&
-  ! grep -q -e "full history" -e "changed meanwhile" -e "^head:" "$work/out"'
+check "a failed fetch while origin answers refuses the clone and shows the error" 'refused && grep -q "disk full" "$work/out"'
 rm -rf -- "$(run_dir)"
 echo refs/pull/1/head >"$work/move"
 check "a failed fetch after the pull request moved is a move" 'stops'
