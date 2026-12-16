@@ -111,6 +111,14 @@ check "files of the pull request hide nothing after the checkout" 'shows_all "$w
 GIT_EXTERNAL_DIFF=./driver.sh GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=diff.driver.textconv GIT_CONFIG_VALUE_0=./driver.sh \
   "$run/git" diff "$head^" >"$work/diff" 2>&1 || true
 GIT_PAGER=./driver.sh python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' "$run/git" show "$head" >"$work/show" </dev/null || true
+refuses() { ! "$run/git" "$@" >/dev/null 2>"$work/refused" && grep -q "^not available here" "$work/refused"; }
+cp "$run/pr.diff" "$work/saved.diff"
+check "the wrapper refuses options that write or start a program" 'refuses diff "--output=$run/pr.diff" "$head^" && refuses show --outp "$run/pr.diff" &&
+  refuses grep -O./driver.sh text && refuses grep -nO./driver.sh text && refuses grep --open-files=./driver.sh text &&
+  cmp -s "$run/pr.diff" "$work/saved.diff" && [ ! -e "$work/driver-ran" ]'
+check "the wrapper still finds a pattern with a capital O and takes odd paths after --" '! "$run/git" grep -e NOWHERE 2>&1 | grep -q . &&
+  "$run/git" diff "$head^" "$head" -- --output=x'
+check "the wrapper refuses to change the checkout" 'refuses reset --hard "$head^" && refuses clone . "$work/copy" && [ "$("$run/git" rev-parse HEAD)" = "$head" ]'
 check "the wrapper refuses other commands" '! "$run/git" format-patch -1 2>/dev/null && ! "$run/git" -p show 2>/dev/null && [ -z "$("$run/git" status --short)" ]'
 check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ] &&
   grep -q "^+text" "$work/diff" && grep -q "+text" "$work/show"'

@@ -263,18 +263,28 @@ base=$(target); was=$(tips); head=$(tip "refs/pull/$n/head") base_sha=$(tip "ref
 cat > "$run/git" <<'GIT'
 #!/bin/sh
 unset $(git rev-parse --local-env-vars) GIT_EXTERNAL_DIFF
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1
-case "${1-}" in
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_ATTR_NOSYSTEM=1 GIT_OPTIONAL_LOCKS=0
+refuse() { echo "not available here: git $*" >&2; exit 2; }
+sub=${1-}
+for arg; do
+  case "$sub $arg" in
+    *" --") break ;;
+    # These write a file or start a program
+    *" --o" | *" --ou"* | "grep --op"* | "grep -O"* | "grep -"[!-]*O*) refuse "$sub $arg" ;;
+  esac
+done
+case "$sub" in
   # A .gitmodules from the PR could hide submodule changes
   diff | diff-tree | diff-index | diff-files | show | log | status)
-    sub=$1; shift; set -- "$sub" --ignore-submodules=none "$@" ;;
-  grep | blame | cat-file | ls-files | ls-tree | merge-base | rev-list | rev-parse | clone | reset) ;;
-  *) echo "not available here: git ${1-}" >&2; exit 2 ;;
+    shift; set -- "$sub" --ignore-submodules=none "$@" ;;
+  grep | blame | cat-file | ls-files | ls-tree | merge-base | rev-list | rev-parse) ;;
+  clone | reset) [ "${SNAPSHOT_SETUP-}" = 1 ] || refuse "$sub" ;;
+  *) refuse "$sub" ;;
 esac
 exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
-"$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
+SNAPSHOT_SETUP=1 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
 # Overrides every .gitattributes: one from the PR could hide text changes as binary
 mkdir -p "$run/checkout/.git/info"; echo '* !diff' > "$run/checkout/.git/info/attributes"
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
@@ -288,7 +298,7 @@ GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI
   $("$run/git" merge-base --all "$base_sha" "$head") > /dev/null || unusable
 "$run/git" diff -M --no-color "$base_sha...$head" > "$run/pr.diff"
 "$run/git" diff -M --numstat "$base_sha...$head" > "$run/files.txt"
-"$run/git" reset --quiet --hard "$head"
+SNAPSHOT_SETUP=1 "$run/git" reset --quiet --hard "$head"
 base_now=$(target); now=$(tips)
 [ "$base_now" = "$base" ] && [ "$now" = "$was" ] || moved
 echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
@@ -300,7 +310,7 @@ If the current directory is not a checkout of that repository, look for a matchi
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
-**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. It allows only the commands a review needs to read; `clone` and `reset` are for this script alone. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
+**Git in the worktree** always goes through `<run>/git` with the subcommand first (for example `<run>/git show <baseSha>:<path>`), by you and by the children. It allows only the commands a review needs to read, and refuses options that write a file or start a program (in `grep`, give a pattern with a capital O after `-e` and a space). Put `--` before paths, since the PR chooses their names. It prevents accidents and is not a sandbox: the read-only rules still hold. Plain `git` there would use the user's settings, and a diff driver or pager from them can run a file of the PR.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate checkout isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 
@@ -337,7 +347,7 @@ Round-1 `task` must include all of the following, in English:
 4. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, `<baseSha>`, draft or not, changed file list, additions/deletions.
 5. The PR body, a summary of CI, linked Jira key and any ticket summary you were able to read, and a concise digest of existing review and inline comments (author, path, line, gist). A problem from it that is still in the code is a finding like any other, marked "Already raised?: yes", without a suggested comment.
 6. Where to read the full diff (path to the saved `.diff`, or the diff itself if it is short).
-7. The target branch as it is now: read and search the tree of `<baseSha>` with `<run>/git show` and `<run>/git grep` (give the full path), not the files checked out there. Never run plain `git` in the worktree: it would use the user's settings, which can run files of the PR. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
+7. The target branch as it is now: read and search the tree of `<baseSha>` with `<run>/git show` and `<run>/git grep` (give the full path), not the files checked out there. Put `--` before paths. Never run plain `git` in the worktree: it would use the user's settings, which can run files of the PR. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
 8. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
 9. Line numbers: each inline finding must cite `path`, `line`, and `side` (`RIGHT` for added or context lines in the new file, `LEFT` for deleted lines). The line must appear in the diff, or GitHub will reject the comment. For a multi-line remark, also give `start_line` (and `start_side` if needed). If a note is not tied to a diff line, put it in the overall review body, not as an inline comment.
 10. Suggested comments are drafts for the human reviewer (the user) to paste. Write them in English, in a professional first-person review voice ("this will break … if …"), not as an assistant talking to the user. Where a concrete replacement is appropriate, include a GitHub suggestion block:
