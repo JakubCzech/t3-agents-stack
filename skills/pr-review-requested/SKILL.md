@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -211,7 +211,7 @@ gh pr view <n> --json number,title,body,url,state,isDraft,author,baseRefName,hea
 
 **Diff.** Step 3 makes it from the fetched commits. Changed paths are also in the `files` JSON field.
 
-**CI.** On `gh` 2.46, `gh pr checks --json` does **not** exist (it landed in 2.50). Prefer `statusCheckRollup` from `gh pr view`, and/or plain text:
+**CI.** Use the results from the same response as `headRefOid`. On `gh` 2.46, `gh pr checks --json` does **not** exist (it landed in 2.50). Use `statusCheckRollup` from `gh pr view`; only if that field is missing, plain text, and then check that `headRefOid` did not change:
 
 ```bash
 gh pr checks <n>
@@ -249,17 +249,21 @@ set -eu
 n=<n> repo=<owner>/<repo>
 mkdir -p /tmp/pr-review-requested
 run=$(mktemp -d /tmp/pr-review-requested/run.XXXXXX); echo "run: $run"
-base=$(gh pr view "$n" -R "$repo" --json baseRefName --jq .baseRefName)
+pr() { gh api "repos/$repo/pulls/$n" --jq '.head.sha + " " + .base.ref'; }
+now=$(pr); head=${now%% *} base=${now#* }
 git worktree add --detach --no-checkout "$run/worktree"
 cd "$run/worktree"   # it has a FETCH_HEAD of its own
-git fetch origin "refs/pull/$n/head"; head=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/pull/$n/head"
 git fetch origin "refs/heads/$base"; base_sha=$(git rev-parse FETCH_HEAD)
+# Before the checkout: a .gitattributes from the PR could hide changes from the diff
+git diff --no-ext-diff --no-textconv --no-color "$base_sha...$head" > "$run/pr.diff"
+git diff --numstat "$base_sha...$head" > "$run/files.txt"
 git reset --quiet --hard "$head"
-git diff --no-ext-diff --no-color "$base_sha...$head" > "$run/pr.diff"
+[ "$(pr)" = "$now" ] || { echo "the PR changed meanwhile"; exit 1; }
 echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
 ```
 
-`<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the printed head or base differs from the metadata of step 2, read the metadata and the discussion again; the snapshot stays. If the script fails, clean up its `<run>` as in step 6 before you retry. If the diff is empty, say that the PR has no changes, clean up, and stop.
+`<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the script fails, or the printed head or base differs from the metadata of step 2, clean up `<run>` as in step 6 and start again at step 2, so that the CI results and file list belong to the same head. `files.txt` lists every changed file; one with `-` for its counts is binary and shows no lines in the diff, so inspect it separately and name it in the report. If the diff is empty, say that the PR has no changes, clean up, and stop.
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
@@ -344,6 +348,7 @@ When the children finish, you verify. Do not trust a finding you have not checke
 - Merge duplicates into one finding. Attribute which models raised it.
 - Keep material disagreements, with model ids. Do not paper over dissent.
 - Check the PR against the code at `<baseSha>`, not only at the PR's own base commit: what it calls or configures, and the data and behaviour it relies on.
+- Read the PR's head, base branch, and `gh pr diff` again now. If they moved since the snapshot, say so in the report and the reply, and draft inline comments only for lines that are still in the current diff.
 - Check every surviving inline comment: path exists, line is in the diff on the claimed side, suggestion block (if any) matches those lines, tone is usable as a review comment.
 - Choose **your** recommended verdict for the user: `approve`, `request changes`, or `comment`, with reasons. This is a recommendation only.
 - If a child failed, note it and continue with what you have; do not silently retry on another model.
