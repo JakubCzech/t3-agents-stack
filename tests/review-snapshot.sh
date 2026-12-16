@@ -27,6 +27,7 @@ echo one >deploy.sh
 git add . && git commit -qm base
 git clone -q "$work/origin" "$work/user"
 git config uploadpack.allowFilter true
+git clone -q --no-checkout --filter=blob:none "file://$work/origin" "$work/partial"
 git checkout -q -b pr
 mkdir .hooks
 for hook in post-index-change post-checkout; do
@@ -80,6 +81,7 @@ GH
 # Moves a ref right after the first look at it.
 cat >"$work/bin/git" <<GIT
 #!/bin/sh
+case " \$* " in *" fetch "*) [ ! -e "$work/fetch-fails" ] || exit 128 ;; esac
 "$real" "\$@" || exit
 case " \$* " in *" ls-remote "*)
   if [ -s "$work/move" ]; then "$real" -C "$work/origin" update-ref "\$(cat "$work/move")" "\$("$real" -C "$work/origin" rev-parse other)"; fi ;;
@@ -128,13 +130,17 @@ refused() { ! snapshot && grep -q "does not have the full history or all files" 
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
 cd "$work/shallow"
 check "a shallow clone is refused with its reason" 'refused'
-git clone -q --no-checkout --filter=blob:none "file://$work/origin" "$work/partial"
 cd "$work/partial"
-# Under the global filter, Git does not record in the clone that it is partial.
+# Under a global filter, Git does not record in the clone that it is partial.
+git config --unset remote.origin.promisor
+git config --unset remote.origin.partialclonefilter
 check "a clone without all files is refused, also when its settings do not say so" 'refused'
 rm -rf -- "$(run_dir)"
 git clone -q "file://$work/origin" "$work/full"
 cd "$work/full"
+touch "$work/fetch-fails"
+check "a failed fetch from an origin that answers is blamed on the clone" 'refused'
+rm -rf -- "$(run_dir)" "$work/fetch-fails"
 check "a new full clone is accepted under a global filter" 'snapshot'
 run=$(run_dir)
 

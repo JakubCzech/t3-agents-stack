@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 finds it incomplete, `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 finds it incomplete (once: if the new clone is refused too, report that and stop), `mkdir -p /tmp/pr-review-requested`, clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -270,7 +270,9 @@ chmod +x "$run/git"; mkdir "$run/checkout"
 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
-  --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base"
+  --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base" || {
+  # origin still answers with the same commits: the fetch failed on objects that this clone lacks
+  now=$(tips); [ "$now" = "$was" ] || moved; incomplete; }
 "$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # A partial clone can lack files, whatever its settings say: look for every object of the commits compared here
 "$run/git" rev-list --objects --no-walk "$head" "$base_sha" \
