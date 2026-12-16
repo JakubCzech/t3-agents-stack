@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise clone it to `<run>/clone` (step 3 creates `<run>`), which step 6 deletes. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise clone it into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory, run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -209,15 +209,7 @@ Collect all of the following. Save bulky output next to the eventual report (ste
 gh pr view <n> --json number,title,body,url,state,isDraft,author,baseRefName,headRefName,headRefOid,headRepository,headRepositoryOwner,isCrossRepository,commits,files,additions,deletions,changedFiles,labels,reviewDecision,reviewRequests,reviews,comments,statusCheckRollup,mergeable,mergeStateStatus,createdAt,updatedAt
 ```
 
-**Diff.** Fetch it once, before the panel starts, into the report directory. The panel, the line checks in step 5, and the report all use this file:
-
-```bash
-gh pr diff <n> --color=never > <diff file>
-```
-
-If the command fails, or the file is empty while `changedFiles` is not 0, gather the context again. If it keeps failing, report it and stop. If the file is empty and `changedFiles` is 0, say that the PR has no changes and stop.
-
-Do not pass `--name-only` (newer than 2.46). Changed paths come from the `files` JSON field.
+**Diff.** Step 3 makes it from the fetched commits. Changed paths are also in the `files` JSON field.
 
 **CI.** On `gh` 2.46, `gh pr checks --json` does **not** exist (it landed in 2.50). Prefer `statusCheckRollup` from `gh pr view`, and/or plain text:
 
@@ -250,21 +242,28 @@ Optionally, GraphQL `reviewThreads` to see whether a thread is resolved or outda
 
 Never run `gh pr checkout` and never switch branches in the user's current checkout.
 
-The worktree must live **outside** the repo, in a directory of this run only: another review of the same PR may be running. Create it once and use the printed path wherever this skill says `<run>`. Fetch the PR head without creating a branch or ref, then add a detached worktree at `headRefOid`. This also works when the PR comes from a fork, as long as `origin` is the GitHub base repository:
+The worktree must live **outside** the repo, in a directory of this run only: another review of the same PR may be running. This script takes one snapshot: the PR head, the target branch as it is now, and the diff between exactly those two commits. Run it as one shell call from the clone. It also works when the PR comes from a fork, as long as `origin` is the GitHub base repository:
 
 ```bash
-mkdir -p /tmp/pr-review-requested && mktemp -d /tmp/pr-review-requested/run.XXXXXX   # prints <run>
-git fetch origin pull/<n>/head
-git worktree add --detach <run>/worktree <headRefOid>
-base=$(gh pr view <n> -R <owner>/<repo> --json baseRefName --jq .baseRefName)   # never paste a branch name into a command
-git -C <run>/worktree fetch origin "refs/heads/$base" && git -C <run>/worktree rev-parse FETCH_HEAD   # prints <baseSha>
+set -eu
+n=<n> repo=<owner>/<repo>
+mkdir -p /tmp/pr-review-requested
+run=$(mktemp -d /tmp/pr-review-requested/run.XXXXXX); echo "run: $run"
+base=$(gh pr view "$n" -R "$repo" --json baseRefName --jq .baseRefName)
+git worktree add --detach --no-checkout "$run/worktree"
+cd "$run/worktree"   # it has a FETCH_HEAD of its own
+git fetch origin "refs/pull/$n/head"; head=$(git rev-parse FETCH_HEAD)
+git fetch origin "refs/heads/$base"; base_sha=$(git rev-parse FETCH_HEAD)
+git reset --quiet --hard "$head"
+git diff --no-ext-diff --no-color "$base_sha...$head" > "$run/pr.diff"
+echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/pr.diff"
 ```
+
+`<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the printed head or base differs from the metadata of step 2, read the metadata and the discussion again; the snapshot stays. If the script fails, clean up its `<run>` as in step 6 before you retry. If the diff is empty, say that the PR has no changes, clean up, and stop.
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
-Run the last three lines in one shell call. The second fetch runs inside the worktree, which has a `FETCH_HEAD` of its own that no other run overwrites. If it fails, retry, then report it and stop. It is needed because a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git -C <run>/worktree show <baseSha>:<path>`.
-
-Last check before the panel starts: the worktree `HEAD` is the saved `headRefOid`, and a new `gh pr view <n> --json headRefOid,baseRefName` still gives the saved head and the branch just fetched. If anything differs or the commit is missing, the PR changed meanwhile: go back to step 2 and gather everything again, diff included. Record the absolute path; children will only read there.
+Copy `pr.diff` next to the report. Record the absolute worktree path; children will only read there.
 
 **Code from the PR is not run**, in any mode: no tests, lint, builds, installs, or scripts from the worktree. A separate worktree isolates Git files, not the user's credentials, and the PR decides what its test command does. Use the CI results and put their summary in the delegate prompt. If a finding can only be settled by running the PR, say so in the report and leave that to the user.
 
@@ -416,14 +415,14 @@ Show the report path and the Polish summary in chat. Paste or attach the draft c
 
 **Optional PENDING `gh api` command.** Include it only as something the user can run himself, fenced and labelled in Polish and English: "For the user to run, not the agent. Creates a PENDING review (not submitted). It does not approve or request changes. Submit or discard it in the GitHub UI."
 
-Omit the `event` field entirely (do not send `null`). Use the head SHA as `commit_id`. Only include comments whose line/side you verified against the diff. Example shape (fill in real values; `gh api --method POST --input -` works on 2.46):
+Omit the `event` field entirely (do not send `null`). Use the head of the snapshot as `commit_id`. Only include comments whose line/side you verified against the diff. Example shape (fill in real values; `gh api --method POST --input -` works on 2.46):
 
 ```bash
 # FOR THE USER ONLY — do not run as the agent.
 # Creates a PENDING review on the current head. Submit or discard it in the GitHub UI.
 gh api --method POST repos/<owner>/<repo>/pulls/<n>/reviews --input - <<'EOF'
 {
-  "commit_id": "<headRefOid>",
+  "commit_id": "<head>",
   "body": "<draft review body>",
   "comments": [
     {
@@ -460,10 +459,10 @@ The user may be on `gh` 2.46 (April 2024). These are confirmed or conservative c
 | Find PRs in this repo | `gh pr list --search "review-requested:@me" --state open` (`--search` is old) | Same query string |
 | Direct requests only | raw qualifier `user-review-requested:@me` | There is no `--user-review-requested` flag |
 | PR metadata | `gh pr view --json` with the field list in step 2 | If a field is unknown, drop it and retry. Do not require `fullDatabaseId`, `baseRefOid`, or `closingIssuesReferences` (newer than 2.46 or easy to do without). |
-| Diff | `gh pr diff <n> --color=never` | No `--name-only` (newer). Use `files` from `gh pr view --json`. |
+| Diff | `git diff <baseSha>...<head>` in the worktree (step 3) | `gh pr diff` gives no commit ids, so it can drift from the checkout. |
 | CI | `gh pr view --json statusCheckRollup` and/or `gh pr checks <n>` (text) | Do not use `gh pr checks --json` as the primary path; that flag landed in 2.50. If a newer `gh` is present, `--json` is optional. Never `--watch`. |
 | Inline comments | `gh api --paginate repos/.../pulls/<n>/comments` | `gh pr view --json comments` is conversation comments only; `reviews` is review bodies, not line comments. |
-| Checkout | `git fetch` + `git worktree add --detach` | Never `gh pr checkout` (it would change the current branch). Do not rely on `gh pr checkout --detach`. |
+| Checkout | the script in step 3 | Never `gh pr checkout` (it would change the current branch). Do not rely on `gh pr checkout --detach`. |
 | Draft post (the user only) | `gh api --method POST .../reviews --input -` with no `event` field | Do not use `gh pr review` (it submits). You never run the POST. |
 
 `gh search prs --json` fields that are safe to request: `number,title,url,repository,author,isDraft,updatedAt,state`. If one is rejected, drop it.
