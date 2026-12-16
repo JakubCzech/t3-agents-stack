@@ -124,15 +124,19 @@ check "a failed last look is an error, not a move" '! snapshot && ! grep -q -e "
 rm -rf -- "$(run_dir)" "$work/api-fails"
 run=
 
+refused() { ! snapshot && grep -q "does not have the full history or all files" "$work/out" && ! grep -q "^head:" "$work/out"; }
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
 cd "$work/shallow"
-check "a shallow clone is refused with its reason" '! snapshot && grep -q "shallow or partial" "$work/out"'
-cd "$work/user"
-git config remote.origin.promisor true
-check "a partial clone is refused with its reason" '! snapshot && grep -q "shallow or partial" "$work/out"'
-git config remote.origin.promisor false
-git config remote.origin.partialclonefilter blob:none
-check "a clone with only a partial filter is refused too" '! snapshot && grep -q "shallow or partial" "$work/out"'
+check "a shallow clone is refused with its reason" 'refused'
+git clone -q --no-checkout --filter=blob:none "file://$work/origin" "$work/partial"
+cd "$work/partial"
+# Under the global filter, Git does not record in the clone that it is partial.
+check "a clone without all files is refused, also when its settings do not say so" 'refused'
+rm -rf -- "$(run_dir)"
+git clone -q "file://$work/origin" "$work/full"
+cd "$work/full"
+check "a new full clone is accepted under a global filter" 'snapshot'
+run=$(run_dir)
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
