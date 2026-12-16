@@ -287,8 +287,10 @@ exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
 SNAPSHOT_SETUP=1 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
-# Overrides every .gitattributes: one from the PR could hide text changes as binary or in another encoding
-mkdir -p "$run/checkout/.git/info"; echo '* !diff !working-tree-encoding' > "$run/checkout/.git/info/attributes"
+# Overrides every .gitattributes: one from the PR could hide text changes as binary, or make the files in the
+# checkout differ from the commit
+mkdir -p "$run/checkout/.git/info"
+echo '* !diff !text !eol !crlf !ident !filter !working-tree-encoding' > "$run/checkout/.git/info/attributes"
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
   --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules \

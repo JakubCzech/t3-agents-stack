@@ -34,7 +34,10 @@ for hook in post-index-change post-checkout; do
   printf '#!/bin/sh\necho ran >>"%s/hook-ran"\n' "$work" >".hooks/$hook"
 done
 chmod +x .hooks/*
-printf '%s\n' '*.sh binary' '*.bin filter=broken' '*.txt diff=driver' '*.md working-tree-encoding=UTF-16LE' >.gitattributes
+printf '%s\n' '*.sh binary' '*.bin filter=broken' '*.txt diff=driver' '*.md working-tree-encoding=UTF-16LE' \
+  '*.id ident' '*.crlf text eol=crlf' >.gitattributes
+printf '$Id:%s$\n' 'release override' >literal.id
+echo line >line.crlf
 echo encoded | iconv -f UTF-8 -t UTF-16LE >doc.md
 echo pointer >data.bin
 printf '[submodule "module"]\n\tpath = module\n\turl = ./module\n\tignore = all\n' >.gitmodules
@@ -44,7 +47,8 @@ printf '#!/bin/sh\necho ran >>"%s/driver-ran"\ncat "$@"\n' "$work" >driver.sh
 chmod +x driver.sh
 git update-index --add --cacheinfo "160000,$(git rev-parse main),module"
 echo hidden >>deploy.sh
-git add doc.md ./--output=x .gitattributes .gitmodules .hooks deploy.sh data.bin note.txt driver.sh && git commit -qm change
+git add doc.md line.crlf ./--output=x .gitattributes .gitmodules .hooks deploy.sh data.bin note.txt driver.sh &&
+  git update-index --add --cacheinfo "100644,$(git hash-object -w --no-filters literal.id),literal.id" && git commit -qm change
 head=$(git rev-parse HEAD)
 git update-ref refs/pull/1/head "$head"
 git branch other "$(git commit-tree -m other "main^{tree}")"
@@ -123,6 +127,12 @@ check "the wrapper refuses options that write or start a program" 'refuses diff 
 check "the wrapper takes any pattern after -e and odd paths after ./" '"$run/git" grep -e -O2 -- note.txt | grep -qx "note.txt:cc -O2" &&
   "$run/git" diff "$head^" "$head" -- ./--output=x | grep -qx "+odd" && [ "$("$run/git" show "$head:--output=x")" = odd ]'
 check "the wrapper refuses to change the checkout" 'refuses reset --hard "$head^" && refuses clone . "$work/copy" && [ "$("$run/git" rev-parse HEAD)" = "$head" ]'
+same_as_commit() {
+  "$run/git" ls-tree -r "$head" | while read -r _ type blob path; do
+    [ "$type" != blob ] || "$run/git" cat-file blob "$blob" | cmp - "$run/checkout/$path" || return 1
+  done
+}
+check "every file in the checkout is as in the commit" 'same_as_commit && grep -q "release override" "$run/checkout/literal.id"'
 check "an encoding from the pull request hides nothing in the checkout" 'grep -qx encoded "$run/checkout/doc.md" && "$run/git" grep -q encoded -- doc.md'
 check "the wrapper refuses other commands" '! "$run/git" format-patch -1 2>/dev/null && ! "$run/git" -p show 2>/dev/null && [ -z "$("$run/git" status --short)" ]'
 check "no diff driver or pager of the user runs a file of the pull request" '[ -x "$run/checkout/driver.sh" ] && [ ! -e "$work/driver-ran" ] &&
@@ -159,7 +169,7 @@ git config --unset remote.origin.promisor
 git config --unset remote.origin.partialclonefilter
 check "a clone without all files is refused, also when its settings do not say so" 'refused'
 rm -rf -- "$(run_dir)"
-git clone -q "file://$work/origin" "$work/full"
+git clone -q --no-checkout --template= -c core.hooksPath=/dev/null "file://$work/origin" "$work/full"
 cd "$work/full"
 touch "$work/fetch-fails"
 check "a failed fetch while origin answers refuses the clone and shows the error" 'refused && grep -q "disk full" "$work/out"'
