@@ -270,9 +270,12 @@ chmod +x "$run/git"; mkdir "$run/checkout"
 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
-  --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base" || {
-  # origin still answers with the same commits: the fetch failed on objects that this clone lacks
-  now=$(tips); [ "$now" = "$was" ] || moved; incomplete; }
+  --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules \
+  origin "refs/pull/$n/head" "refs/heads/$base" || {
+  now=$(tips); [ "$now" = "$was" ] || moved
+  # Does the clone lack objects of the commits it has? If not, the error above is the reason.
+  git -C "$src" for-each-ref --format='%(objectname)' | "$run/git" rev-list --objects --no-walk --stdin > /dev/null || incomplete
+  exit 1; }
 "$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # A partial clone can lack files, whatever its settings say: look for every object of the commits compared here
 "$run/git" rev-list --objects --no-walk "$head" "$base_sha" \

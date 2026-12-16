@@ -81,7 +81,7 @@ GH
 # Moves a ref right after the first look at it.
 cat >"$work/bin/git" <<GIT
 #!/bin/sh
-case " \$* " in *" fetch "*) [ ! -e "$work/fetch-fails" ] || exit 128 ;; esac
+case " \$* " in *" fetch "*) [ ! -e "$work/fetch-fails" ] || { echo "disk full" >&2; exit 128; } ;; esac
 "$real" "\$@" || exit
 case " \$* " in *" ls-remote "*)
   if [ -s "$work/move" ]; then "$real" -C "$work/origin" update-ref "\$(cat "$work/move")" "\$("$real" -C "$work/origin" rev-parse other)"; fi ;;
@@ -136,11 +136,19 @@ git config --unset remote.origin.promisor
 git config --unset remote.origin.partialclonefilter
 check "a clone without all files is refused, also when its settings do not say so" 'refused'
 rm -rf -- "$(run_dir)"
+touch "$work/fetch-fails"
+check "a failed fetch into a clone without all files is blamed on the clone" 'refused'
+rm -rf -- "$(run_dir)" "$work/fetch-fails"
 git clone -q "file://$work/origin" "$work/full"
 cd "$work/full"
 touch "$work/fetch-fails"
-check "a failed fetch from an origin that answers is blamed on the clone" 'refused'
-rm -rf -- "$(run_dir)" "$work/fetch-fails"
+check "a failed fetch into a full clone keeps its own error" '! snapshot && grep -q "disk full" "$work/out" &&
+  ! grep -q -e "full history" -e "changed meanwhile" -e "^head:" "$work/out"'
+rm -rf -- "$(run_dir)"
+echo refs/pull/1/head >"$work/move"
+check "a failed fetch after the pull request moved is a move" 'stops'
+rm -rf -- "$(run_dir)" "$work/fetch-fails" "$work/move"
+git -C "$work/origin" update-ref refs/pull/1/head "$head"
 check "a new full clone is accepted under a global filter" 'snapshot'
 run=$(run_dir)
 
