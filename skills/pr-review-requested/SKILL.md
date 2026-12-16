@@ -273,8 +273,8 @@ GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI
   --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules \
   origin "refs/pull/$n/head" "refs/heads/$base" || {
   now=$(tips); [ "$now" = "$was" ] || moved
-  # Does the clone lack objects of the commits it has? If not, the error above is the reason.
-  git -C "$src" for-each-ref --format='%(objectname)' | "$run/git" rev-list --objects --no-walk --stdin > /dev/null || incomplete
+  # Does the clone lack objects anywhere in its history? If not, the error above is the reason.
+  git -C "$src" for-each-ref --format='%(objectname)' | "$run/git" rev-list --objects --stdin > /dev/null || incomplete
   exit 1; }
 "$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # A partial clone can lack files, whatever its settings say: look for every object of the commits compared here

@@ -26,7 +26,12 @@ cd "$work/origin"
 echo one >deploy.sh
 git add . && git commit -qm base
 git clone -q "$work/origin" "$work/user"
+echo older >history.txt
+git add . && git commit -qm older
+echo newer >history.txt
+git commit -qam newer
 git config uploadpack.allowFilter true
+git clone -q --filter=blob:none "file://$work/origin" "$work/partial-history"
 git clone -q --no-checkout --filter=blob:none "file://$work/origin" "$work/partial"
 git checkout -q -b pr
 mkdir .hooks
@@ -137,6 +142,10 @@ git config --unset remote.origin.partialclonefilter
 check "a clone without all files is refused, also when its settings do not say so" 'refused'
 rm -rf -- "$(run_dir)"
 touch "$work/fetch-fails"
+cd "$work/partial-history"
+check "a failed fetch into a clone that lacks only older files is blamed on the clone" 'refused'
+rm -rf -- "$(run_dir)"
+cd "$work/partial"
 check "a failed fetch into a clone without all files is blamed on the clone" 'refused'
 rm -rf -- "$(run_dir)" "$work/fetch-fails"
 git clone -q "file://$work/origin" "$work/full"
