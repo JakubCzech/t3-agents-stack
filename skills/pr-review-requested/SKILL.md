@@ -84,7 +84,7 @@ This section applies only when the prompt says **automatic run**: a GitHub webho
 **No questions.** Where this skill says to ask the user, take the safe option and name it in the reply. If there is none, report the blocker and end.
 
 - PR closed or merged, or a review no longer requested: say so in one line and stop. It is requested while `reviewRequests` holds the login of `gh api user`, or a team listed by `gh api --paginate user/teams`. If `reviewRequests` is empty, or only teams are listed and membership cannot be read, say so in one line and stop.
-- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 says that it cannot be used, `mkdir -p /tmp/pr-review-requested`, clone it with `git clone --no-checkout --template= -c core.hooksPath=/dev/null <url> <directory>` into a new `mktemp -d /tmp/pr-review-requested/clone.XXXXXX` directory (a hooks path of the user could run files of the repository), run step 3 from there, and delete that directory in step 6. Never change the branch or files of a clone in `~/projects`.
+- Clone: use `~/projects/<repo>` if its `origin` is that repository (GitHub ignores case in the owner name). Otherwise, or when step 3 says that it cannot be used, make the temporary full clone described in step 3, run step 3 from there, and delete it in step 6. Never change the branch or files of a clone in `~/projects`.
 - If the PR head moved after the event, review the current head and name both SHAs.
 
 ### Panel
@@ -287,8 +287,8 @@ exec git --no-pager -c core.attributesFile=/dev/null -C "${0%/*}/checkout" "$@"
 GIT
 chmod +x "$run/git"; mkdir "$run/checkout"
 SNAPSHOT_SETUP=1 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
-# Overrides every .gitattributes: one from the PR could hide text changes as binary
-mkdir -p "$run/checkout/.git/info"; echo '* !diff' > "$run/checkout/.git/info/attributes"
+# Overrides every .gitattributes: one from the PR could hide text changes as binary or in another encoding
+mkdir -p "$run/checkout/.git/info"; echo '* !diff !working-tree-encoding' > "$run/checkout/.git/info/attributes"
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
   --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules \
@@ -308,7 +308,9 @@ echo "base: $base"; echo "baseSha: $base_sha"; echo "head: $head"; wc -c "$run/p
 
 `<run>`, `<baseSha>`, and the head below are the printed values. They, and `<run>/pr.diff`, are what this review is about, in the delegate prompts, the line checks, and the report, even if the PR or the target branch moves later. If the printed head or base differs from `headRefOid` or `baseRefName` of step 2, or the script says that something changed meanwhile, clean up `<run>` as in step 6 and start again at step 2, so that the CI results and file list belong to the same head. Do this at most twice. If the script says that this clone cannot be used (it is shallow, lacks files, or the fetch into it failed for any reason while origin answers), clean up `<run>` and try **once** more from a temporary full clone, in an automatic run without asking. Do not look for the cause first: one needless attempt, for example on a full disk, is accepted. If that clone cannot be made or used either, clean up, report both errors, and stop. On any other error (login, network), or when the PR still changes, clean up, report the error, and stop. `files.txt` lists every changed file; one with `-` for its counts is binary and shows no lines in the diff, so inspect it separately and name it in the report. If the diff is empty, say that the PR has no changes, clean up, and stop.
 
-If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user (an automatic run makes a temporary full clone, see "Input and limits"). Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's directories under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
+**Temporary full clone**, in any mode: `mkdir -p /tmp/pr-review-requested`, make a directory with `mktemp -d /tmp/pr-review-requested/clone.XXXXXX`, and clone into it with `git clone --no-checkout --template= -c core.hooksPath=/dev/null <url> <directory>`. Never use a plain `git clone`: a hooks path of the user could run files of the repository.
+
+If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user (an automatic run makes a temporary full clone). Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's directories under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
 Copy `pr.diff` next to the report. Record the absolute path `<run>/checkout`, called the worktree below; children will only read there.
 
