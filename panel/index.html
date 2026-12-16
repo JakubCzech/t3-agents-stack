@@ -22,29 +22,50 @@
   </div></header>
   <main class="wrap">
     <div class="heading"><h1>Panel agentów</h1><span id="timestamp">Łączenie…</span></div>
-    <p id="issue" class="notice" role="status" hidden></p>
     <details id="install-help" hidden>
       <summary>Dodaj panel do ekranu początkowego</summary>
       <p>W Safari wybierz „Udostępnij”, a następnie „Do ekranu początkowego”. Jeśli pojawi się opcja otwierania jako aplikacja, włącz ją i stuknij „Dodaj”.</p>
     </details>
     <div class="metrics">
       <div><span>Instancje T3 online</span><strong id="online">—</strong></div>
-      <div><span>Aktywne zadania</span><strong id="active">—</strong></div>
+      <div><a href="#activity"><span>Aktywne zadania ↘</span><strong id="active">—</strong></a></div>
       <div><span>Usługa pr-review</span><strong class="service-metric" id="review-state">—</strong></div>
     </div>
+    <section id="attention" aria-labelledby="attention-title" hidden>
+      <h2 id="attention-title">Wymaga uwagi</h2>
+      <p id="issue" class="notice" role="status" hidden></p>
+      <div id="alerts"></div>
+    </section>
     <div class="layout"><div>
       <section><h2>Instancje T3</h2><div id="instances" class="stack"></div></section>
-      <section aria-labelledby="history-title"><h2 id="history-title">CPU i RAM · ostatnia godzina</h2>
-        <label for="metric-target">Instancja</label> <select id="metric-target"></select>
-        <div id="charts" class="rows"></div>
+      <section id="activity" aria-labelledby="tasks-title">
+        <h2 id="tasks-title">Aktywność agentów</h2>
+        <div class="filters">
+          <input type="search" id="task-search" aria-label="Szukaj po tytule lub dostawcy" placeholder="Szukaj po tytule lub dostawcy">
+          <select id="task-target" aria-label="Filtruj zadania według instancji"><option value="">Wszystkie instancje</option></select>
+          <select id="task-state" aria-label="Filtruj zadania według stanu"><option value="">Wszystkie stany</option></select>
+          <button type="button" id="task-clear">Wyczyść</button>
+        </div>
+        <p id="task-count" class="meta" role="status"></p>
+        <div id="tasks" class="rows"></div>
       </section>
-      <section aria-labelledby="disk-title"><h2 id="disk-title">Dysk VPS · ostatnia godzina</h2>
+      <section aria-labelledby="history-title">
+        <h2 id="history-title">Zużycie zasobów</h2>
+        <div class="ranges" role="group" aria-label="Zakres wykresów CPU, RAM i dysku">
+          <button type="button" id="range-1h" aria-pressed="true">1 godz.</button>
+          <button type="button" id="range-24h" aria-pressed="false">24 godz.</button>
+          <button type="button" id="range-7d" aria-pressed="false">7 dni</button>
+        </div>
+        <p class="meta" id="resolution" role="status"></p>
+        <div class="row-head"><h3>CPU i RAM</h3><select id="metric-target" aria-label="Instancja na wykresie"></select></div>
+        <div id="charts" class="rows"></div>
+        <h3 id="disk-title">Dysk VPS</h3>
         <p class="meta">System plików katalogu wdrożenia</p>
         <div class="rows"><div id="disk-usage" class="row">Oczekiwanie na pomiar…</div>
-          <div id="disk-chart"></div></div></section>
-      <section><h2>Aktywność agentów</h2><div id="tasks" class="rows"></div></section>
+          <div id="disk-chart"></div></div>
+      </section>
     </div><aside>
-      <section><h2>Przegląd kodu</h2><div class="review">
+      <section id="review"><h2>Przegląd kodu</h2><div class="review">
         <h3>pr-review</h3><div id="review-tools"></div>
       </div></section>
       <section><h2>Powiadomienia</h2><button id="push-toggle" type="button" disabled>Włącz powiadomienia</button>

@@ -69,7 +69,7 @@ test("notification launches preserve the job through login and offline retries",
 
 test("reloading a previously displayed job preserves it through offline and sign-in retries", async () => {
   const id = "3".repeat(32), canonical = "/?job=" + id;
-  for (const entry of [canonical, "/?signin&job=" + id, "/#job-" + id]) {
+  for (const entry of [canonical, "/?signin&job=" + id, "/#job-" + id, "/?job=" + "a".repeat(32) + "#job-" + id]) {
     const location = new URL(entry, origin), requests = [];
     const element = {addEventListener() {}, replaceChildren() {}, append() {}, scrollIntoView() {}};
     const page = vm.createContext({

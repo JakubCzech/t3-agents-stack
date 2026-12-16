@@ -82,3 +82,82 @@ test("rollback submits the saved-image mode", async () => {
   assert.equal(submissions[0].mode, "rollback");
   assert.equal(submissions[0].target, "demo");
 });
+
+test("attention links distinguish missing readings from stopped instances and resolved jobs", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  const running = {state: "running", stats: {}, activity: {total: 0, tasks: []}};
+  const data = {
+    instances: [{...running, target: "ok"}, {...running, target: "reviewer", activity: null},
+      {state: "dead", target: "down"}, {state: "running", target: "partial"}],
+    diskSampled: 100, disk: null, diskAlert: {above: true, threshold: 90},
+    jobs: [{target: "ok", state: "success"}, {target: "ok", state: "failed"},
+      {target: "down", state: "cancelled"}, {target: "down", state: "interrupted", id: "latest"},
+      {target: "down", state: "failed", id: "older"}],
+  };
+  const alerts = () => Array.from(context.attentionItems(data), item => Array.from(item));
+  assert.deepEqual(alerts(), [["instance-down", "down", "Awaria"],
+    ["instance-partial", "partial", "Brak danych · CPU i RAM, zadania"],
+    ["disk-title", "Dysk VPS", "Brak pomiaru"], ["job-latest", "down", "Aktualizacja · Przerwano"]]);
+  data.issue = "Docker unavailable";
+  data.disk = {percent: 91};
+  assert.deepEqual(alerts().map(item => item[0]), ["disk-title", "job-latest"]);
+  assert.match(alerts()[0][2], /91%/);
+  data.diskAlert.above = false;
+  data.jobs.unshift({target: "down", state: "success"});
+  assert.deepEqual(alerts(), []);
+});
+
+test("task filters combine instance, state and case-insensitive title or provider", () => {
+  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+  context.document.createElement = () => ({append(...children) { this.children = children; }});
+  const tasks = element("tasks");
+  tasks.replaceChildren = (...rows) => { tasks.rows = rows; };
+  element("task-target").value = "dev";
+  element("task-search").value = "  PRZEGLĄD  ";
+  element("task-state").value = "running";
+  const activity = {total: 2, tasks: [
+    {title: "Przegląd", status: "running", provider: "Claude"},
+    {title: "Przegląd API", status: "waiting", provider: "Codex"},
+  ]};
+  context.data = {instances: ["dev", "qa"].map(target => ({target, state: "running", activity}))};
+  vm.runInContext("taskData = data; drawTasks()", context);
+  assert.equal(tasks.rows.length, 1);
+  assert.equal(tasks.rows[0].children[0].textContent, "Przegląd");
+  element("task-search").value = "codex";
+  element("task-search").input();
+  assert.match(tasks.rows[0].textContent, /Brak zadań/);
+  element("task-state").value = "";
+  element("task-state").change();
+  assert.equal(tasks.rows[0].children[0].textContent, "Przegląd API");
+  element("task-target").value = "";
+  element("task-target").change();
+  assert.equal(tasks.rows.length, 2);
+});
+
+test("task duration uses request time and handles invalid or future timestamps", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  const since = "2026-12-16T08:30:00Z", start = Date.parse(since);
+  assert.match(context.taskTime(since, start + 59999), /< 1 min/);
+  assert.match(context.taskTime(since, start + 65 * 60000), /1 godz. 5 min/);
+  assert.equal(context.taskTime(since, start - 1), "Czas niedostępny");
+  assert.equal(context.taskTime(null, start), "Czas niedostępny");
+});
+
+test("a range change during a status request discards the old chart response", async () => {
+  const paths = [], rendered = [];
+  let release;
+  const app = load(async path => {
+    paths.push(path);
+    if (paths.length === 1) await new Promise(resolve => { release = resolve; });
+    return {ok: true, json: async () => path};
+  });
+  app.context.render = data => rendered.push(data);
+  for (const id of ["range-1h", "range-24h", "range-7d"]) app.element(id).setAttribute = () => {};
+  for (const id of ["charts", "disk-chart"]) app.element(id).replaceChildren = () => {};
+  app.element("range-24h").click();
+  app.element("range-7d").click();
+  release();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(paths, ["/api/status", "/api/status?range=7d"]);
+  assert.deepEqual(rendered, ["/api/status?range=7d"]);
+});

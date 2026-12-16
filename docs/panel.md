@@ -95,6 +95,20 @@ its task count is shown as unknown and the other instances keep their readings a
 Run states come from T3: a run can still appear active after a crash until T3 records its end.
 The timestamp in the header identifies the last successful Docker sample.
 
+**Wymaga uwagi** appears above the instance cards when a service is not running, readings are
+missing, disk usage reaches the configured threshold or a recent update needs attention.
+Select a row to go to the affected service, disk chart or job. The panel checks the 20 most
+recent jobs. For each target it shows the latest failed or interrupted update or restore
+until a later operation succeeds or the failure drops out of that list. When Docker is
+unavailable, the panel flags the stale snapshot instead of reporting individual service
+problems from old data.
+
+Select **Aktywne zadania** to jump to the task list. Search by title or provider and combine
+the instance and run state filters. Searches run on the device and cover up to the 25 most
+recent active tasks per instance. The result count refers to the downloaded tasks for the
+selected instances. The filters survive automatic refreshes. **Wyczyść** clears them.
+Elapsed time is measured from the request and includes time spent in the queue or waiting.
+
 ## Updates
 
 Select **Update** (`Aktualizuj`), check the target in the confirmation dialog, and select **Queue update** (`Zleć aktualizację`).
@@ -151,16 +165,18 @@ Panel builds embed the actual T3 build argument and the fetched revision as imag
 images still report the installed npm package version when available. Builds without a recorded
 revision show an unknown commit until a labeled image is deployed.
 
-Select an instance above the hour chart. CPU is Docker's percentage and can exceed 100% across
-multiple cores. RAM is the memory in use in MiB. The host stores the last valid measurement in
-each minute and expires old points after one hour. The displayed maximum is the highest of
-those retained readings. Gaps mean no measurement was available.
+Under **Zużycie zasobów**, choose a period for all three charts and an instance for CPU and RAM.
+CPU is Docker's percentage and can exceed 100% across multiple cores. RAM is the memory in use in MiB.
+The host retains the last valid reading per minute for seven days. The default hour view shows
+these minute readings. The 24-hour view shows each metric's peak per 10 minutes and the 7-day
+view shows its peak per hour. Empty intervals leave gaps. Older readings that expired before
+the panel upgrade cannot be recovered, so the longer views fill in over time.
 
 The **Dysk VPS** section measures the filesystem containing the deployment checkout. It shows
 used and total space in GiB, space available to the deployment account, and the percentage
 used (used bytes divided by total capacity). Reserved filesystem blocks may account for a
-difference between total capacity and the sum of used and available space. The hour chart
-records the last valid percentage in each minute on a 0–100% scale. This host reading is
+difference between total capacity and the sum of used and available space. The chart
+uses a 0–100% scale. This host reading is
 shared across all instances and remains available when Docker is down.
 
 `AGENTS_DISK_ALERT` is the percentage that sends one Web Push when usage moves from below the
