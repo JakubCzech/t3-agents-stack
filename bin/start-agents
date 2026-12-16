@@ -8,11 +8,13 @@
 #   ~/.claude/skills/pr-review                  -> /etc/agents-skills/pr-review
 #   ~/.agents/skills/pr-review                  -> /etc/agents-skills/pr-review
 #   ~/.gemini/antigravity-cli/skills/pr-review  -> /etc/agents-skills/pr-review
+#   ~/.claude/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
+#   ~/.agents/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
 #   ~/.agents/skills/synced                     -> ~/.claude/skills/synced
 # Claude deny rules are not linked here. Compose mounts them at /etc/claude-code/managed-settings.json,
 # which Claude Code reads without taking the place of ~/.claude/settings.json.
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
-# is left alone. Rule links and the review skill are required. The synced skills link is optional.
+# is left alone. Rule links and the pr-review skill are required. The other skill links are optional.
 # When this directory contains git, it is placed first on PATH.
 set -uo pipefail
 
@@ -76,6 +78,15 @@ else
               "$home/.gemini/antigravity-cli/skills/pr-review"; do
     link "$skill" "$path" || exit 1
   done
+  # Reviews requested from the user. Not part of the push gate, so T3 starts without it.
+  skill=$skills/pr-review-requested
+  if [[ -f $skill/SKILL.md && -r $skill/SKILL.md ]]; then
+    for path in "$home/.claude/skills/pr-review-requested" "$home/.agents/skills/pr-review-requested"; do
+      link "$skill" "$path" || :
+    done
+  else
+    warn "$skill/SKILL.md is missing or unreadable; not linked"
+  fi
 fi
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
 wrapper_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

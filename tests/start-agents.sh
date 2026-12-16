@@ -11,9 +11,10 @@ ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
-mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review"
+mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review" "$work/skills/pr-review-requested"
 echo "rules v1" >"$work/rules/AGENTS.md"
 echo "skill v1" >"$work/skills/pr-review/SKILL.md"
+echo "requested v1" >"$work/skills/pr-review-requested/SKILL.md"
 export AGENTS_SKILLS=$work/skills
 run() { HOME=$work/home AGENTS_RULES=$work/rules/AGENTS.md "$script" "$@" >"$work/out" 2>&1; }
 home=$work/home
@@ -28,6 +29,9 @@ check "links the review skill for Claude, Codex and Antigravity" \
   '[ "$(readlink "$home/.claude/skills/pr-review")" = "$work/skills/pr-review" ] &&
    [ "$(readlink "$home/.agents/skills/pr-review")" = "$work/skills/pr-review" ] &&
    [ "$(readlink "$home/.gemini/antigravity-cli/skills/pr-review")" = "$work/skills/pr-review" ]'
+check "links the requested-review skill for Claude, Codex and Cursor" \
+  '[ "$(readlink "$home/.claude/skills/pr-review-requested")" = "$work/skills/pr-review-requested" ] &&
+   [ "$(readlink "$home/.agents/skills/pr-review-requested")" = "$work/skills/pr-review-requested" ]'
 check "git on PATH is the push wrapper" \
   'run sh -c "command -v git" && grep -qx "$here/bin/git" "$work/out"'
 mkdir -p "$home/.claude/skills/synced/b/docx"
@@ -54,6 +58,16 @@ rm "$home/.claude/skills/pr-review" && mkdir -p "$home/.claude/skills/pr-review/
 check "a directory at the skill path stops startup" \
   '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/pr-review/local" ]'
 rm -rf "$home/.claude/skills/pr-review"
+rm "$home/.agents/skills/pr-review-requested" && mkdir "$home/.agents/skills/pr-review-requested"
+check "a directory at the requested-review path is left alone, with a warning, and T3 starts" \
+  'run touch "$work/ran-requested-dir" && [ -e "$work/ran-requested-dir" ] &&
+   [ ! -L "$home/.agents/skills/pr-review-requested" ] && grep -q "pr-review-requested is a directory" "$work/out"'
+rmdir "$home/.agents/skills/pr-review-requested"
+mv "$work/skills/pr-review-requested" "$work/requested"
+check "a missing requested-review skill warns and T3 starts" \
+  'run touch "$work/ran-requested-missing" && [ -e "$work/ran-requested-missing" ] &&
+   grep -Fq "$work/skills/pr-review-requested/SKILL.md is missing" "$work/out"'
+mv "$work/requested" "$work/skills/pr-review-requested"
 check "a skills directory that is not mounted warns and still starts" \
   'HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/none "$script" touch "$work/ran-nomount" >"$work/out" 2>&1 &&
    [ -e "$work/ran-nomount" ] && grep -q "not mounted" "$work/out"'

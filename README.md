@@ -47,7 +47,8 @@ review history. [Reviewer setup and remote review](docs/reviewer.md)
 ## Agent rules
 
 The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). The review procedure is
-[skills/pr-review/SKILL.md](skills/pr-review/SKILL.md). Work on this repository also reads
+[skills/pr-review/SKILL.md](skills/pr-review/SKILL.md), and reviews requested by others follow
+[skills/pr-review-requested/SKILL.md](skills/pr-review-requested/SKILL.md). Work on this repository also reads
 [AGENTS.md](AGENTS.md). [Mounts and instance overrides](docs/instances.md#agent-rules)
 
 Inside an instance, `git push` of the current branch runs `pr-review` first. The wrapper is a check
