@@ -256,14 +256,13 @@ The worktree must live **outside** the repo, in a directory of this run only: an
 ```bash
 mkdir -p /tmp/pr-review-requested && mktemp -d /tmp/pr-review-requested/run.XXXXXX   # prints <run>
 git fetch origin pull/<n>/head
-gh api repos/<owner>/<repo>/git/ref/heads/<baseRefName> --jq .object.sha   # prints <baseSha>
-git fetch origin <baseRefName> && git cat-file -e <baseSha>^{commit}
 git worktree add --detach <run>/worktree <headRefOid>
+git -C <run>/worktree fetch origin 'refs/heads/<baseRefName>' && git -C <run>/worktree rev-parse FETCH_HEAD   # prints <baseSha>
 ```
 
 If the current directory is not a checkout of that repository, look for a matching clone where the user keeps repositories (`~/projects` in an agents instance). If you cannot find one, ask the user. Do not clone a new repo without asking, and do not write outside the directory of those clones except for this skill's worktrees under `/tmp/pr-review-requested/` and reports under `~/.config/dev-rules/pr-reviews/`.
 
-Both fetches are needed: a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git show <baseSha>:<path>`.
+Run the second fetch inside the worktree, which has a `FETCH_HEAD` of its own that no other run overwrites. If it fails, retry, then report it and stop. It is needed because a local `origin/<base>` can be old, and the PR diff does not show what changed on the target branch since. Give the children `<baseSha>`; they read the target branch with `git -C <run>/worktree show <baseSha>:<path>`.
 
 Confirm the worktree `HEAD` matches `headRefOid`. If that commit is missing, the PR was force-pushed meanwhile: read the metadata again. Record the absolute path; children will only read there.
 
@@ -301,9 +300,10 @@ Round-1 `task` must include all of the following, in English:
 3. PR identity: owner/repo, number, url, title, author, base and head branches, head SHA, `<baseSha>`, draft or not, changed file list, additions/deletions.
 4. The PR body, a summary of CI, linked Jira key and any ticket summary you were able to read, and a concise digest of existing review and inline comments (author, path, line, gist). A problem from it that is still in the code is a finding like any other, marked "Already raised?: yes", without a suggested comment.
 5. Where to read the full diff (path to the saved `.diff`, or the diff itself if it is short).
-6. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
-7. Line numbers: each inline finding must cite `path`, `line`, and `side` (`RIGHT` for added or context lines in the new file, `LEFT` for deleted lines). The line must appear in the diff, or GitHub will reject the comment. For a multi-line remark, also give `start_line` (and `start_side` if needed). If a note is not tied to a diff line, put it in the overall review body, not as an inline comment.
-8. Suggested comments are drafts for the human reviewer (the user) to paste. Write them in English, in a professional first-person review voice ("this will break … if …"), not as an assistant talking to the user. Where a concrete replacement is appropriate, include a GitHub suggestion block:
+6. The target branch as it is now: `git -C <worktree> show <baseSha>:<path>` and `git -C <worktree> grep <text> <baseSha>`. Check how the change behaves together with that code after the merge (callers, data, configuration, behaviour it relies on), not only within the diff.
+7. Review criteria: correctness, security, tests, performance, conventions of this repo, and scope creep relative to the PR description / ticket. Prefer findings you can point to in the diff. Do not nitpick style that the repo already uses. Do not propose drive-by refactors.
+8. Line numbers: each inline finding must cite `path`, `line`, and `side` (`RIGHT` for added or context lines in the new file, `LEFT` for deleted lines). The line must appear in the diff, or GitHub will reject the comment. For a multi-line remark, also give `start_line` (and `start_side` if needed). If a note is not tied to a diff line, put it in the overall review body, not as an inline comment.
+9. Suggested comments are drafts for the human reviewer (the user) to paste. Write them in English, in a professional first-person review voice ("this will break … if …"), not as an assistant talking to the user. Where a concrete replacement is appropriate, include a GitHub suggestion block:
 
 ````
 ```suggestion
@@ -311,7 +311,7 @@ the exact replacement for the commented lines
 ```
 ````
 
-9. The return format:
+10. The return format:
 
 ```
 # Review: <owner>/<repo>#<n> (<model id>)
@@ -344,7 +344,7 @@ When the children finish, you verify. Do not trust a finding you have not checke
 - A problem someone already raised that is still in the code stays under Findings with its severity and counts towards the verdict. Do not draft a second comment for it: link the existing thread instead.
 - Merge duplicates into one finding. Attribute which models raised it.
 - Keep material disagreements, with model ids. Do not paper over dissent.
-- Check that what the PR calls, imports, or configures still exists and fits at `<baseSha>`, not only at the PR's own base commit.
+- Check the PR against the code at `<baseSha>`, not only at the PR's own base commit: what it calls or configures, and the data and behaviour it relies on.
 - Check every surviving inline comment: path exists, line is in the diff on the claimed side, suggestion block (if any) matches those lines, tone is usable as a review comment.
 - Choose **your** recommended verdict for the user: `approve`, `request changes`, or `comment`, with reasons. This is a recommendation only.
 - If a child failed, note it and continue with what you have; do not silently retry on another model.
