@@ -248,9 +248,9 @@ The checkout must live **outside** the repo, in a directory of this run only: an
 set -eu
 moved() { echo "the PR or its target changed meanwhile"; exit 1; }
 n=<n> repo=<owner>/<repo>
-if [ "$(git rev-parse --is-shallow-repository)" = true ] || git config extensions.partialClone >/dev/null ||
-  git config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null ||
-  git config --type=bool --get-regexp '^remote\..*\.promisor$' | grep -q ' true$'; then
+if [ "$(git rev-parse --is-shallow-repository)" = true ] || git config --local extensions.partialClone >/dev/null ||
+  git config --local --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null ||
+  git config --local --type=bool --get-regexp '^remote\..*\.promisor$' | grep -q ' true$'; then
   echo "this clone is shallow or partial"; exit 1
 fi
 mkdir -p /tmp/pr-review-requested
@@ -273,7 +273,7 @@ chmod +x "$run/git"; mkdir "$run/checkout"
 "$run/git" clone --quiet --shared --no-checkout --template= -c core.hooksPath=/dev/null "$src" .
 # Runs in the user's clone for its login settings, but stores the objects in the new one and changes no ref
 GIT_OBJECT_DIRECTORY=$run/checkout/.git/objects git -C "$src" -c fetch.bundleURI= fetch --quiet \
-  --no-write-fetch-head --refmap= --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base"
+  --no-write-fetch-head --refmap= --no-filter --no-tags --no-auto-gc --no-recurse-submodules origin "refs/pull/$n/head" "refs/heads/$base"
 "$run/git" cat-file -e "$head^{commit}" && "$run/git" cat-file -e "$base_sha^{commit}" || moved
 # Before the checkout: a .gitattributes from the PR could hide changes from the diff
 "$run/git" diff -M --ignore-submodules=none --no-color "$base_sha...$head" > "$run/pr.diff"

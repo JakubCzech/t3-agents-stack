@@ -26,6 +26,7 @@ cd "$work/origin"
 echo one >deploy.sh
 git add . && git commit -qm base
 git clone -q "$work/origin" "$work/user"
+git config uploadpack.allowFilter true
 git checkout -q -b pr
 mkdir .hooks
 for hook in post-index-change post-checkout; do
@@ -55,6 +56,7 @@ git config --global filter.broken.clean cat
 git config --global filter.broken.required true
 git config --global diff.driver.textconv ./driver.sh
 git config --global diff.ignoreSubmodules all
+git config --global remote.origin.partialclonefilter blob:none
 export XDG_CONFIG_HOME=$work/xdg
 mkdir -p "$work/xdg/git"
 echo '*.txt binary' >"$work/xdg/git/attributes"
@@ -104,7 +106,8 @@ check "no diff driver or pager of the user runs a file of the pull request" '[ -
   grep -q "^+text" "$work/diff" && grep -q "+text" "$work/show"'
 check "no hook of the pull request runs, also for later commands" '[ -x "$run/checkout/.hooks/post-checkout" ] && [ ! -e "$work/hook-ran" ]'
 check "a filter of the user does not stop the checkout" 'grep -qx pointer "$run/checkout/data.bin"'
-check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git branch --show-current)" = main ] && [ "$(git for-each-ref)" = "$refs" ] && [ ! -e .git/FETCH_HEAD ] && ! git cat-file -e "$head" 2>/dev/null'
+# The global filter would make cat-file fetch the missing commit.
+check "the user's clone is left as it was" '[ -z "$(git status --short)" ] && [ "$(git worktree list | wc -l)" -eq 1 ] && [ "$(git branch --show-current)" = main ] && [ "$(git for-each-ref)" = "$refs" ] && [ ! -e .git/FETCH_HEAD ] && ! GIT_CONFIG_GLOBAL=/dev/null git cat-file -e "$head" 2>/dev/null'
 rm -rf -- "$run"
 
 stops() { ! snapshot && grep -q "changed meanwhile" "$work/out" && ! grep -q "^head:" "$work/out"; }
