@@ -249,6 +249,7 @@ set -eu
 moved() { echo "the PR or its target changed meanwhile"; exit 1; }
 n=<n> repo=<owner>/<repo>
 if [ "$(git rev-parse --is-shallow-repository)" = true ] || git config extensions.partialClone >/dev/null ||
+  git config --get-regexp '^remote\..*\.partialclonefilter$' >/dev/null ||
   git config --type=bool --get-regexp '^remote\..*\.promisor$' | grep -q ' true$'; then
   echo "this clone is shallow or partial"; exit 1
 fi

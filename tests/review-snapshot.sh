@@ -62,6 +62,9 @@ echo '*.txt binary' >"$work/xdg/git/attributes"
 git remote set-url origin example:origin
 git config remote.origin.promisor false
 git config "url.$work/origin.insteadOf" example:origin
+# A newer Git would store refs from this bundle in the clone.
+git -C "$work/origin" bundle create -q "$work/pr.bundle" pr
+git config fetch.bundleURI "file://$work/pr.bundle"
 # shellcheck disable=SC2034
 refs=$(git for-each-ref)
 mkdir "$work/bin"
@@ -124,6 +127,9 @@ check "a shallow clone is refused with its reason" '! snapshot && grep -q "shall
 cd "$work/user"
 git config remote.origin.promisor true
 check "a partial clone is refused with its reason" '! snapshot && grep -q "shallow or partial" "$work/out"'
+git config remote.origin.promisor false
+git config remote.origin.partialclonefilter blob:none
+check "a clone with only a partial filter is refused too" '! snapshot && grep -q "shallow or partial" "$work/out"'
 
 if [ "$fails" != 0 ]; then
   echo "$fails case(s) failed"
