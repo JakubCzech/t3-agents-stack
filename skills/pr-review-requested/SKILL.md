@@ -271,7 +271,7 @@ for arg; do
   if [ "$sub $prev" = "grep -e" ]; then prev=; continue; fi
   case "$sub:$arg" in
     # These write a file, start a program, or (-f) could take the next option as their value
-    *:--o | *:--ou* | grep:--op* | grep:-[fO]* | grep:-[!-]*[fO]*) refuse "$sub $arg" ;;
+    "$sub":--o | "$sub":--ou* | grep:--op* | grep:-[fO]* | grep:-[!-]*[fO]*) refuse "$sub $arg" ;;
   esac
   prev=$arg
 done
