@@ -52,26 +52,36 @@ this container, unlike the agents, gets `seccomp/reviewer.json` (Docker's defaul
 capabilities, no root and `no-new-privileges`, but more of the host kernel is reachable from code under review than
 with Docker's defaults.
 
-The host's AppArmor has to keep those mounts to `/usr/bin/bwrap`. It needs
-`kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu default since 24.04) and the `bwrap-userns-restrict`
-profile loaded. Without the first, any process in the container could mount in a user namespace of its own, so
-`run-reviewer` refuses to start. Without the second, bubblewrap is refused as well: the container starts, but logs
-a warning, and Grok does not review. Check both on the host before creating the container:
+The host's AppArmor has to keep those mounts to `/usr/bin/bwrap`, which takes two settings and a loaded profile.
+Check them on the host before creating the container:
 ```sh
-sysctl kernel.apparmor_restrict_unprivileged_userns                # 1
+sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined   # both 1
 sudo grep -E '^(bwrap|unpriv_bwrap) ' /sys/kernel/security/apparmor/profiles   # both, (enforce)
 ```
-Ubuntu 26.04 ships the profile in its `apparmor` package. On 24.04 it comes with `apparmor-profiles`, not enabled:
-```sh
-sudo apt install apparmor-profiles
-sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
-sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
-```
+- `..._userns` refuses an unconfined process the use of a user namespace, and `..._unconfined` keeps it from moving
+  itself to a profile that has one. `run-reviewer` refuses to start unless both are 1. Ubuntu 26.04 sets both;
+  24.04 leaves the second at 0. They apply to the whole host, so check what else runs there, then:
+  ```sh
+  printf 'kernel.apparmor_restrict_unprivileged_%s = 1\n' userns unconfined | sudo tee /etc/sysctl.d/60-reviewer.conf
+  sudo sysctl --system
+  ```
+- Without the `bwrap-userns-restrict` profile bubblewrap is refused too: the container starts, but logs a warning,
+  and Grok does not review. Ubuntu 26.04 ships it in its `apparmor` package. On 24.04 it comes with
+  `apparmor-profiles`, not enabled:
+  ```sh
+  sudo apt install apparmor-profiles
+  sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+  sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+  ```
+
+A host without these AppArmor settings (another distribution, an older kernel) cannot run this reviewer.
+
 Docker cannot give bubblewrap alone a wider profile instead: under `no-new-privileges` a process in a confined
-container cannot move to one. After a recreate, check that the sandbox starts and an ordinary process is refused:
+container cannot move to one. After a recreate, check that the sandbox starts and an ordinary process is refused
+(through `sh`: a program `docker exec` starts directly stays unconfined, so bwrap would not get its profile):
 ```sh
-docker exec reviewer bwrap --ro-bind / / --dev-bind /dev /dev true && echo ok
-docker exec reviewer unshare --user --map-root-user --mount true   # Operation not permitted
+docker exec reviewer sh -c 'bwrap --ro-bind / / --dev-bind /dev /dev true' && echo ok
+docker exec reviewer sh -c 'unshare --user --map-root-user --mount true'   # Operation not permitted
 docker exec -w /tmp reviewer grok -p 'Reply with exactly: OK' --sandbox read-only --max-turns 1
 ```
 

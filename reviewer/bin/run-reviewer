@@ -11,11 +11,18 @@
 # security options (reviewer/compose.yml) count on the host's AppArmor allowing that to bwrap alone.
 set -uo pipefail
 
-if unshare --user --map-root-user --mount true 2>/dev/null; then
-  echo "run-reviewer: this host lets every process in the container mount in a user namespace, not only bwrap;" \
-    "refusing to start (docs/reviewer.md, Grok's sandbox)" >&2
+# The probe alone misses a process that first moves itself to the host's bwrap profile, which the second
+# setting prevents. Only an explicit refusal (1) passes: 0 is success, 127 a missing unshare.
+refuse() {
+  echo "run-reviewer: $1; refusing to start (docs/reviewer.md, Grok's sandbox)" >&2
   exit 1
-fi
+}
+for setting in userns unconfined; do
+  [ "$(sysctl -n "kernel.apparmor_restrict_unprivileged_$setting" 2>/dev/null)" = 1 ] ||
+    refuse "kernel.apparmor_restrict_unprivileged_$setting is not 1 on this host"
+done
+unshare --user --map-root-user --mount true 2>/dev/null
+[ $? = 1 ] || refuse "an ordinary process here is not refused a mount namespace"
 bwrap --ro-bind / / --dev-bind /dev /dev true ||
   echo "run-reviewer: bwrap does not work here, so Grok cannot review (docs/reviewer.md, Grok's sandbox)" >&2
 
