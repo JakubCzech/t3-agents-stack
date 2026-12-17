@@ -45,6 +45,18 @@ A trusted client (`"trusted": true`) gets lint and tests of its branches run as 
 untrusted one is reviewed like a pull request from a fork, without them. The reviewer's own GitHub login must
 be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
 
+Grok's sandbox: pr-review runs Grok with `--sandbox read-only`, which starts itself through bubblewrap and refuses
+to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so this container, unlike the agents, gets
+`seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root`)
+and runs without the `docker-default` AppArmor profile. It still has no capabilities, no root and
+`no-new-privileges`, but more of the host kernel is reachable from code under review than with Docker's defaults.
+On Ubuntu hosts with `kernel.apparmor_restrict_unprivileged_userns=1` the host's `bwrap-userns-restrict`
+AppArmor profile must be loaded: it lets `/usr/bin/bwrap` alone use a user namespace, and other programs in the
+container stay refused. Check it after a recreate:
+```sh
+./agentctl reviewer exec bwrap --ro-bind / / --dev-bind /dev /dev true && echo ok
+```
+
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
 firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role

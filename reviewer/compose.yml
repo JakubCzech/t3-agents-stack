@@ -45,6 +45,11 @@ services:
     pids_limit: 4096
     security_opt:
       - no-new-privileges:true
+      # Grok's read-only sandbox is bubblewrap, which needs to mount inside a user namespace of its own:
+      # Docker's default seccomp profile plus those calls (seccomp/make-agents-profile.py), and no
+      # docker-default AppArmor profile, which denies every mount. See docs/reviewer.md, Grok's sandbox.
+      - seccomp=../seccomp/reviewer.json
+      - apparmor=unconfined
     cap_drop:
       - ALL
 
