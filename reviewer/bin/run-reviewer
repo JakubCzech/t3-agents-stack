@@ -2,12 +2,22 @@
 # The reviewer container's main process: keeps the container up and runs the pr-review dashboard on the
 # container's own address (REVIEWER_IP), port 8765, answering for DASHBOARD_PUBLIC (the address and port
 # compose publishes it on). The dashboard is restarted when it stops, and waited for while pr-review is not
-# installed yet (a new container: run install-pr-review). The container never exits because of it, so
+# installed yet (a new container: run install-pr-review). The container never exits because of that, so
 # `docker exec` into it keeps working. The access key stays in ~/.local/state/pr-review/ui-key; the address
 # with the key: pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC".
 # With CODEARTIFACT_DOMAIN set, a background loop keeps uv's CodeArtifact token fresh (refresh-codeartifact):
 # every CODEARTIFACT_REFRESH seconds (default 6 h), and every 5 minutes after a failure.
+# It refuses to start on a host that lets any process here mount in a user namespace: the container's
+# security options (reviewer/compose.yml) count on the host's AppArmor allowing that to bwrap alone.
 set -uo pipefail
+
+if unshare --user --map-root-user --mount true 2>/dev/null; then
+  echo "run-reviewer: this host lets every process in the container mount in a user namespace, not only bwrap;" \
+    "refusing to start (docs/reviewer.md, Grok's sandbox)" >&2
+  exit 1
+fi
+bwrap --ro-bind / / --dev-bind /dev /dev true ||
+  echo "run-reviewer: bwrap does not work here, so Grok cannot review (docs/reviewer.md, Grok's sandbox)" >&2
 
 ui=/home/dev/.local/bin/pr-review
 pid=

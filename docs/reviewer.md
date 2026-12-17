@@ -46,15 +46,33 @@ untrusted one is reviewed like a pull request from a fork, without them. The rev
 be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
 
 Grok's sandbox: pr-review runs Grok with `--sandbox read-only`, which starts itself through bubblewrap and refuses
-to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so this container, unlike the agents, gets
-`seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`, `mount`, `umount2` and `pivot_root`)
-and runs without the `docker-default` AppArmor profile. It still has no capabilities, no root and
-`no-new-privileges`, but more of the host kernel is reachable from code under review than with Docker's defaults.
-On Ubuntu hosts with `kernel.apparmor_restrict_unprivileged_userns=1` the host's `bwrap-userns-restrict`
-AppArmor profile must be loaded: it lets `/usr/bin/bwrap` alone use a user namespace, and other programs in the
-container stay refused. Check it after a recreate:
+to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so
+this container, unlike the agents, gets `seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`,
+`mount`, `umount2` and `pivot_root`) and runs without the `docker-default` AppArmor profile. It still has no
+capabilities, no root and `no-new-privileges`, but more of the host kernel is reachable from code under review than
+with Docker's defaults.
+
+The host's AppArmor has to keep those mounts to `/usr/bin/bwrap`. It needs
+`kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu default since 24.04) and the `bwrap-userns-restrict`
+profile loaded. Without the first, any process in the container could mount in a user namespace of its own, so
+`run-reviewer` refuses to start. Without the second, bubblewrap is refused as well: the container starts, but logs
+a warning, and Grok does not review. Check both on the host before creating the container:
 ```sh
-./agentctl reviewer exec bwrap --ro-bind / / --dev-bind /dev /dev true && echo ok
+sysctl kernel.apparmor_restrict_unprivileged_userns                # 1
+sudo grep -E '^(bwrap|unpriv_bwrap) ' /sys/kernel/security/apparmor/profiles   # both, (enforce)
+```
+Ubuntu 26.04 ships the profile in its `apparmor` package. On 24.04 it comes with `apparmor-profiles`, not enabled:
+```sh
+sudo apt install apparmor-profiles
+sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+```
+Docker cannot give bubblewrap alone a wider profile instead: under `no-new-privileges` a process in a confined
+container cannot move to one. After a recreate, check that the sandbox starts and an ordinary process is refused:
+```sh
+docker exec reviewer bwrap --ro-bind / / --dev-bind /dev /dev true && echo ok
+docker exec reviewer unshare --user --map-root-user --mount true   # Operation not permitted
+docker exec -w /tmp reviewer grok -p 'Reply with exactly: OK' --sandbox read-only --max-turns 1
 ```
 
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
