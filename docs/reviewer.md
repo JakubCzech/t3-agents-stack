@@ -45,6 +45,46 @@ A trusted client (`"trusted": true`) gets lint and tests of its branches run as 
 untrusted one is reviewed like a pull request from a fork, without them. The reviewer's own GitHub login must
 be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
 
+Grok's sandbox: pr-review runs Grok with `--sandbox read-only`, which starts itself through bubblewrap and refuses
+to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so
+this container, unlike the agents, gets `seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`,
+`mount`, `umount2` and `pivot_root`) and runs without the `docker-default` AppArmor profile. It still has no
+capabilities, no root and `no-new-privileges`, but more of the host kernel is reachable from code under review than
+with Docker's defaults.
+
+The host's AppArmor has to keep those mounts to `/usr/bin/bwrap`, which takes two settings and a loaded profile.
+Check them on the host before creating the container:
+```sh
+sysctl kernel.apparmor_restrict_unprivileged_userns kernel.apparmor_restrict_unprivileged_unconfined   # both 1
+sudo grep -E '^(bwrap|unpriv_bwrap) ' /sys/kernel/security/apparmor/profiles   # both, (enforce)
+```
+- `..._userns` refuses an unconfined process the use of a user namespace, and `..._unconfined` keeps it from moving
+  itself to a profile that has one. `run-reviewer` refuses to start unless both are 1. Ubuntu 26.04 sets both;
+  24.04 leaves the second at 0. They apply to the whole host, so check what else runs there, then:
+  ```sh
+  printf 'kernel.apparmor_restrict_unprivileged_%s = 1\n' userns unconfined | sudo tee /etc/sysctl.d/60-reviewer.conf
+  sudo sysctl --system
+  ```
+- Without the `bwrap-userns-restrict` profile bubblewrap is refused too: the container starts, but logs a warning,
+  and Grok does not review. Ubuntu 26.04 ships it in its `apparmor` package. On 24.04 it comes with
+  `apparmor-profiles`, not enabled:
+  ```sh
+  sudo apt install apparmor-profiles
+  sudo cp /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/
+  sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+  ```
+
+A host without these AppArmor settings (another distribution, an older kernel) cannot run this reviewer.
+
+Docker cannot give bubblewrap alone a wider profile instead: under `no-new-privileges` a process in a confined
+container cannot move to one. After a recreate, check that the sandbox starts and an ordinary process is refused
+(through `sh`: a program `docker exec` starts directly stays unconfined, so bwrap would not get its profile):
+```sh
+docker exec reviewer sh -c 'bwrap --ro-bind / / --dev-bind /dev /dev true' && echo ok
+docker exec reviewer sh -c 'unshare --user --map-root-user --mount true'   # Operation not permitted
+docker exec -w /tmp reviewer grok -p 'Reply with exactly: OK' --sandbox read-only --max-turns 1
+```
+
 The reviewer has its own network with a fixed bridge name and address (`br-reviewer`, `172.30.0.10` in
 `172.30.0.0/24`; `REVIEWER_BRIDGE`, `REVIEWER_SUBNET`, `REVIEWER_IP` in `reviewer/reviewer.env`), so a host
 firewall can tell it apart from the agents. On a cloud host this lets the reviewer alone use the instance role

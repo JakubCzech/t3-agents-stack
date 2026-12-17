@@ -10,6 +10,8 @@ tests/start-agents.sh
 tests/review-snapshot.sh
 tests/git-push-wrapper.sh
 python3 tests/agentctl.py
+python3 tests/seccomp.py
+tests/run-reviewer.sh
 tests/install-pr-review.sh
 python3 tests/set-aws-credentials.py
 python3 tests/panel.py
