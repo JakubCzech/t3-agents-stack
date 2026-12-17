@@ -1,4 +1,4 @@
-"""One hour of instance and host filesystem measurements in minute buckets."""
+"""Seven days of instance and host filesystem measurements in minute buckets."""
 import math
 import re
 import secrets
@@ -6,6 +6,11 @@ import shutil
 import time
 
 from jobs import Jobs
+
+
+# Duration and bucket width in seconds. Keep the largest response at 168 points per series.
+RANGES = {"1h": (3600, 60), "24h": (86400, 600), "7d": (604800, 3600)}
+RETENTION = RANGES["7d"][0]
 
 
 def host_disk(path):
@@ -45,27 +50,37 @@ def record(jobs, snapshot):
         if all(math.isfinite(x) and x >= 0 for x in (cpu, memory)):
             rows.append((instance["target"], sampled // 60 * 60, cpu, memory))
     with jobs.db() as db:
-        db.execute("DELETE FROM metrics WHERE minute <= ?", (disk_minute - 3600,))
+        db.execute("DELETE FROM metrics WHERE minute <= ?", (disk_minute - RETENTION,))
         db.executemany("INSERT OR REPLACE INTO metrics VALUES (?,?,?,?)", rows)
-        db.execute("DELETE FROM disk_metrics WHERE minute <= ?", (disk_minute - 3600,))
+        db.execute("DELETE FROM disk_metrics WHERE minute <= ?", (disk_minute - RETENTION,))
         if snapshot.get("disk") is not None:
             db.execute("INSERT OR REPLACE INTO disk_metrics VALUES (?,?)", (disk_minute, snapshot["disk"]["percent"]))
 
 
-def history(jobs, now):
+def window(now, period):
+    duration, step = RANGES[period]
+    end = now // 60 * 60
+    return {"start": end - duration + 60, "end": end, "step": step}
+
+
+def history(jobs, now, period="1h"):
     result = {}
+    # Use the same rolling interval boundaries for both series, even during Docker outages.
     with jobs.db() as db:
-        for target, minute, cpu, memory in db.execute(
-                "SELECT target,minute,cpu,memory FROM metrics WHERE minute>? AND minute<=? ORDER BY minute",
-                (now - 3600, now)):
+        for target, minute, cpu, memory in db.execute("""
+                SELECT target, :start + (minute - :start) / :step * :step AS bucket, MAX(cpu), MAX(memory)
+                FROM metrics WHERE minute BETWEEN :start AND :end
+                GROUP BY target, bucket ORDER BY bucket""", window(now, period)):
             result.setdefault(target, []).append([minute, round(cpu, 2), round(memory, 2)])
     return result
 
 
-def disk_history(jobs, now):
+def disk_history(jobs, now, period="1h"):
     with jobs.db() as db:
-        return [list(row) for row in db.execute(
-            "SELECT minute,percent FROM disk_metrics WHERE minute>? AND minute<=? ORDER BY minute", (now - 3600, now))]
+        return [list(row) for row in db.execute("""
+            SELECT :start + (minute - :start) / :step * :step AS bucket, MAX(percent)
+            FROM disk_metrics WHERE minute BETWEEN :start AND :end
+            GROUP BY bucket ORDER BY bucket""", window(now, period))]
 
 
 def note_disk(jobs, disk, threshold):

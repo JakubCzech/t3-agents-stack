@@ -33,34 +33,39 @@ function renderMetrics(data) {
     select.replaceChildren(...targets.map(name => new Option(name, name)));
     if (targets.includes(previous)) select.value = previous;
   }
+  select.disabled = !targets.length;
+  const step = data.window.step;
+  byId("resolution").textContent = step === 60 ? "Ostatni pomiar w każdej minucie."
+    : "Maksima w przedziałach po " + step / 60 + " min.";
   drawMetrics();
 }
 function drawMetrics() {
   const rows = metricsData?.history?.[byId("metric-target").value];
   const charts = byId("charts");
   charts.replaceChildren();
-  if (!Array.isArray(rows) || !rows.length) { charts.append(empty("Brak pomiarów z ostatniej godziny.")); return; }
+  if (!Array.isArray(rows) || !rows.length) { charts.append(empty("Brak pomiarów w tym okresie.")); return; }
   for (const [index, title, unit, color] of [[1, "CPU", "%", "#b6e89a"], [2, "RAM", " MiB", "#8bcfe0"]]) {
-    charts.append(metricChart(rows.map(row => [row[0], row[index]]), metricsData.sampled, title, unit, color));
+    charts.append(metricChart(rows.map(row => [row[0], row[index]]), metricsData.window, title, unit, color));
   }
 }
 
-function metricChart(points, sampled, title, unit, color, scale) {
-  const end = Math.floor((sampled || Date.now() / 1000) / 60) * 60, start = end - 59 * 60;
+function metricChart(points, {start, end, step}, title, unit, color, scale) {
+  const tick = time => step === 60 ? clock(time * 1000) : new Date(time * 1000).toLocaleString("pl-PL",
+    {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"});
   const max = Math.max(...points.map(point => point[1])), last = points[points.length - 1][1];
-  const label = title + " · ostatnio " + last + unit + " · maks. " + max + unit;
+  const label = title + (step === 60 ? " · ostatnio " + last + unit : "") + " · maks. " + max + unit;
   const figure = node("figure"), canvas = node("canvas");
   canvas.width = 600; canvas.height = 100;
   canvas.setAttribute("role", "img"); canvas.setAttribute("aria-label", label);
-  figure.append(node("figcaption", label), canvas, node("small", clock(start * 1000) + " – " + clock(end * 1000)));
+  figure.append(node("figcaption", label), canvas, node("small", tick(start) + " – " + tick(end)));
   const ctx = canvas.getContext("2d");
   ctx.strokeStyle = ctx.fillStyle = color;
   ctx.lineWidth = 3;
   let previous;
   for (const [minute, value] of points) {
-    const x = 3 + (minute - start) / (end - start) * 594;
+    const x = 3 + (minute - start) / (end - start + 60 - step) * 594;
     const y = 95 - value / (scale || max || 1) * 88;
-    if (previous && minute - previous.minute <= 60) {
+    if (previous && minute - previous.minute <= step) {
       ctx.beginPath(); ctx.moveTo(previous.x, previous.y); ctx.lineTo(x, y); ctx.stroke();
     }
     ctx.fillRect(x - 2, y - 2, 4, 4);
@@ -80,20 +85,20 @@ function renderDisk(data) {
   }
   if (data.diskAlert?.threshold) {
     usage.textContent += " · Próg: " + data.diskAlert.threshold + "%";
-    if (data.diskAlert.above) usage.textContent += " · próg przekroczony";
+    if (disk && data.diskAlert.above) usage.textContent += " · próg przekroczony";
   }
   const chart = byId("disk-chart");
   chart.replaceChildren(data.diskHistory?.length
-    ? metricChart(data.diskHistory, data.diskSampled, "Zajętość dysku", "%", "#e7b778", 100)
-    : empty("Brak pomiarów z ostatniej godziny."));
+    ? metricChart(data.diskHistory, data.window, "Zajętość dysku", "%", "#e7b778", 100)
+    : empty("Brak pomiarów w tym okresie."));
 }
 
 function readJobLink() {
   const query = /^\?(?:signin&)?job=([a-f0-9]{32})$/.exec(location.search);
   const legacy = /^#job-([a-f0-9]{32})$/.exec(location.hash);
-  const id = query?.[1] || legacy?.[1];
+  const id = legacy?.[1] || query?.[1];
   // Keep the ID in the request URL so a later reload can recover it offline or after login.
-  if (id && (location.search !== "?job=" + id || location.hash)) {
+  if (id && (location.search !== "?job=" + id || legacy)) {
     history.replaceState(null, "", "/?job=" + id);
   } else if (location.search === "?signin") {
     history.replaceState(null, "", "/" + location.hash);
@@ -122,7 +127,7 @@ async function showLinkedJob(jobs = selectedJobs) {
       return;
     }
   }
-  if (lastScrolled !== id) {
+  if (!location.hash && lastScrolled !== id) {
     byId("job-" + id)?.scrollIntoView({block: "center"});
     lastScrolled = id;
   }

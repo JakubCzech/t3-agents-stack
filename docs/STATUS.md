@@ -6,7 +6,7 @@ Status of the default branch. The [changelog](CHANGELOG.md) lists the 2026-12-14
 
 T3 Agents Stack runs isolated agent instances, a reviewer and an operations panel on a Docker Compose host. The Compose build arguments and Dockerfile contain the default pins. The update guide covers manual rebuilds and recovery from panel updates. The operations panel is installed and managed separately from the agent instances.
 
-The host panel can defer an update until tasks finish, cancel a queued update, compare builds, display one hour of instance CPU/RAM and host disk metrics, send optional Web Push notifications, warn when VPS disk usage crosses a threshold, and recreate one instance from its saved image. [Panel operations](panel.md)
+The host panel can defer an update until tasks finish, cancel a queued update, compare builds, show alerts, filter active tasks, display up to seven days of instance CPU/RAM and host disk metrics, send optional Web Push notifications, warn when VPS disk usage crosses a threshold, and recreate one instance from its saved image. [Panel operations](panel.md)
 
 Agent sessions load `rules/AGENTS.md`. The review procedure lives in `skills/pr-review`. Inside an instance, `git push` of the current branch runs `pr-review` before the push. Claude deny rules for workspace dotenv files are Claude Code managed settings and do not replace `~/.claude/settings.json`. [Instance management](instances.md)
 

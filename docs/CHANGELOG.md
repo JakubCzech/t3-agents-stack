@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show service and update problems at the top of the panel. Add active task search, filters,
+  elapsed time since submission and 24-hour and 7-day resource charts.
 - Pin T3 0.1.16, Claude Code 2.1.347, Codex 0.177.4, Grok 1.0.112, Copilot CLI 1.0.127,
   Antigravity CLI 1.5.31, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
 - Move the pull-request procedure into `skills/pr-review` and keep the push gate in `rules/AGENTS.md`.

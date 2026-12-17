@@ -30,8 +30,8 @@ for the VPN firewall, CLI logins and per-instance settings.
 
 ## VPN operations panel
 
-From your phone, check active tasks, instance CPU and RAM, disk space on the VPS, and the last
-hour of usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
+From your phone, check alerts, search active tasks and view up to seven days of
+instance CPU, RAM and VPS disk usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
 restore one instance from its saved image, or open and update pr-review. The iPhone app can send a notification when a job
 finishes or when VPS disk usage crosses its threshold.
 
