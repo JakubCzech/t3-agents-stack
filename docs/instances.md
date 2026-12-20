@@ -36,7 +36,7 @@ It is off by default and the mobile app cannot toggle it, so enable it on the se
 ./agentctl <name> exec sh -c 'printf "%s\n" "{\"providerInstances\":{\"cursor\":{\"driver\":\"cursor\",\"enabled\":true}}}" > ~/.t3/userdata/settings.json'
 docker restart agents-<name>
 ```
-The 0.1.14 setup guide recorded the plain "Grok" entry as disabled. This stack pins 0.1.16.
+The 0.1.14 setup guide recorded the plain "Grok" entry as disabled. This stack pins 0.1.17.
 Inside a new instance create its GitHub key once:
 `ssh-keygen -t ed25519 -N "" -C agents-<name>@vps -f ~/.ssh/id_ed25519 && ssh-keyscan -t ed25519 github.com > ~/.ssh/known_hosts`
 
