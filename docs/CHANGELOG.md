@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let the reviewer answer `/pr-review` comments on GitHub: `run-reviewer` keeps pr-review's watcher running while
+  `~/.config/pr-review/github.json` in the reviewer's home enables it. Without that file nothing changes.
 - Show service and update problems at the top of the panel. Add active task search, filters,
   elapsed time since submission and 24-hour and 7-day resource charts.
 - Pin T3 0.1.17, Claude Code 2.1.353, Codex 0.179.0, Grok 1.0.116, Copilot CLI 1.0.129,
