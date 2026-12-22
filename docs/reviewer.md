@@ -48,8 +48,8 @@ be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>
 Reviews requested on GitHub: a comment that holds exactly `/pr-review` on a pull request can ask this container for
 a review, which is answered with one short comment from the account of its `gh` login. This is off by default.
 `run-reviewer` starts pr-review's watcher (`pr-review github watch`) while `~/.config/pr-review/github.json` in the
-`reviewer-home` volume has `"enabled": true`. It looks at that file every minute, and a minute after the watcher
-ended. The fields, who may ask, the limits and the order of a careful rollout (a pilot repository with
+`reviewer-home` volume has `"enabled": true`. While no watcher runs it looks at that file every minute; a running
+watcher is not stopped by a change to it (see below). The fields, who may ask, the limits and the order of a careful rollout (a pilot repository with
 `"models": false` and `"publish": false` first) are described in pr-review's
 [`docs/github-manual.md`](https://github.com/JakubCzech/pr-review/blob/main/docs/github-manual.md). To turn it on:
 ```sh
@@ -57,7 +57,7 @@ ended. The fields, who may ask, the limits and the order of a careful rollout (a
 ./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review
 ./agentctl reviewer restart
 # github.json: the configuration, written on the host first
-docker exec -i reviewer sh -c 'umask 077; cat > ~/.config/pr-review/github.json' < github.json
+docker exec -i reviewer sh -c 'umask 077; mkdir -p ~/.config/pr-review && cat > ~/.config/pr-review/github.json' < github.json
 docker logs --since 5m reviewer                              # says why the watcher ended, if it did
 ./agentctl reviewer exec pr-review github status             # "Aktywne od: ..." once it runs
 ```
