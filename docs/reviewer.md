@@ -45,6 +45,30 @@ A trusted client (`"trusted": true`) gets lint and tests of its branches run as 
 untrusted one is reviewed like a pull request from a fork, without them. The reviewer's own GitHub login must
 be able to read the repositories (`./agentctl reviewer exec gh repo view <owner>/<name>`).
 
+Reviews requested on GitHub: a comment that holds exactly `/pr-review` on a pull request can ask this container for
+a review, which is answered with one short comment from the account of its `gh` login. This is off by default.
+`run-reviewer` starts pr-review's watcher (`pr-review github watch`) while `~/.config/pr-review/github.json` in the
+`reviewer-home` volume has `"enabled": true`. While no watcher runs it looks at that file every minute; a running
+watcher is not stopped by a change to it (see below). The fields, who may ask, the limits and the order of a careful rollout (a pilot repository with
+`"models": false` and `"publish": false` first) are described in pr-review's
+[`docs/github-manual.md`](https://github.com/JakubCzech/pr-review/blob/main/docs/github-manual.md). To turn it on:
+```sh
+# when no review runs: a pr-review that has the command, and the current run-reviewer of this checkout
+./agentctl reviewer exec /usr/local/lib/reviewer/install-pr-review
+./agentctl reviewer restart
+# github.json: the configuration, written on the host first
+docker exec -i reviewer sh -c 'umask 077; mkdir -p ~/.config/pr-review && cat > ~/.config/pr-review/github.json' < github.json
+docker logs --since 5m reviewer                              # says why the watcher ended, if it did
+./agentctl reviewer exec pr-review github status             # "Aktywne od: ..." once it runs
+```
+The watcher reads its configuration when it starts. After a change, `"enabled": false` included, end it, and it is
+started again within a minute if it is still enabled:
+```sh
+docker exec reviewer pkill -TERM -f 'pr_review github'
+```
+`./agentctl reviewer exec pr-review github pause` stops it at once, until `resume`. Ending the watcher or restarting
+the container interrupts a requested review, which is then answered `Incomplete`.
+
 Grok's sandbox: pr-review runs Grok with `--sandbox read-only`, which starts itself through bubblewrap and refuses
 to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so
 this container, unlike the agents, gets `seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`,

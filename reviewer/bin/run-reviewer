@@ -7,6 +7,8 @@
 # with the key: pr-review ui --print-url --host "$REVIEWER_IP" --public "$DASHBOARD_PUBLIC".
 # With CODEARTIFACT_DOMAIN set, a background loop keeps uv's CodeArtifact token fresh (refresh-codeartifact):
 # every CODEARTIFACT_REFRESH seconds (default 6 h), and every 5 minutes after a failure.
+# Another loop runs pr-review's watcher for /pr-review comments on GitHub (pr-review github watch) while
+# ~/.config/pr-review/github.json has "enabled": true, looked at every minute; without it nothing is started.
 # It refuses to start on a host that lets any process here mount in a user namespace: the container's
 # security options (reviewer/compose.yml) count on the host's AppArmor allowing that to bwrap alone.
 set -uo pipefail
@@ -26,12 +28,18 @@ unshare --user --map-root-user --mount true 2>/dev/null
 bwrap --ro-bind / / --dev-bind /dev /dev true ||
   echo "run-reviewer: bwrap does not work here, so Grok cannot review (docs/reviewer.md, Grok's sandbox)" >&2
 
-ui=/home/dev/.local/bin/pr-review
+ui=$HOME/.local/bin/pr-review
+github=$HOME/.config/pr-review/github.json
 pid=
 refresher=
+watcher=
 stop() {
   [ -z "$pid" ] || kill "$pid" 2>/dev/null
   [ -z "$refresher" ] || kill "$refresher" 2>/dev/null
+  if [ -n "$watcher" ]; then
+    kill "$watcher" 2>/dev/null
+    wait "$watcher"   # it stops the review it runs and records that, within the container's stop timeout
+  fi
   exit 0
 }
 trap stop TERM INT
@@ -51,6 +59,24 @@ if [ -n "${CODEARTIFACT_DOMAIN:-}" ]; then
   ) &
   refresher=$!
 fi
+
+# A file that cannot be read counts as enabled: the watcher then says in the log what is wrong with it.
+github_enabled() {
+  [ -f "$github" ] && [ "$(jq '.enabled == true' "$github" 2>/dev/null)" != false ]
+}
+(
+  trap 'kill ${!:-} 2>/dev/null; wait; exit 0' TERM
+  while :; do
+    if [ -x "$ui" ] && github_enabled; then
+      "$ui" github watch &
+      wait $!
+      echo "run-reviewer: the GitHub watcher stopped (exit $?), looking again in 60 s" >&2
+    fi
+    sleep 60 &
+    wait $!
+  done
+) &
+watcher=$!
 
 while :; do
   if [ -x "$ui" ] && [ -n "${REVIEWER_IP:-}" ] && [ -n "${DASHBOARD_PUBLIC:-}" ]; then
