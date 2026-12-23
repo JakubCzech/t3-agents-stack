@@ -89,6 +89,13 @@ else
   fi
 fi
 link ../../.claude/skills/synced "$home/.agents/skills/synced" || :
+# Seed new Copilot profiles only. Existing settings may be JSONC or a link into a dotfiles checkout.
+copilot_home=${COPILOT_HOME:-$home/.copilot}
+settings=$copilot_home/settings.json
+if [[ ! -e $settings && ! -L $settings ]]; then
+  (umask 077; set -C; mkdir -p "$copilot_home" && printf '%s\n' '{"includeCoAuthoredBy": false}' >"$settings") ||
+    warn "could not set the Copilot commit default in $settings"
+fi
 wrapper_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 if [[ -x $wrapper_dir/git ]]; then
   case :$PATH: in
