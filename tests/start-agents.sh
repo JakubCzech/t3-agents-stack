@@ -41,10 +41,16 @@ echo "rules v2" >"$work/rules/AGENTS.md.new" && mv "$work/rules/AGENTS.md.new" "
 check "a replaced rules file is seen through the link" 'grep -qx "rules v2" "$home/.claude/CLAUDE.md" && grep -qx "rules v2" "$home/.codex/AGENTS.md" && grep -qx "rules v2" "$home/.gemini/GEMINI.md"'
 check "a second run changes nothing and keeps no copies" 'run true && [ -z "$(ls -A "$home/.claude" | grep local-)" ] && [ ! -s "$work/out" ]'
 
-claude_settings_ok='.attribution.commit == "" and .attribution.sessionUrl == false and
-  (.permissions.deny | contains(["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"]))'
-check "Claude hides commit attribution and keeps the read restrictions" \
-  'jq -e "$claude_settings_ok" "$here/claude/managed-settings.json" >/dev/null'
+check_claude_settings() {
+  jq -e '.attribution.commit == "" and .attribution.sessionUrl == false and
+    (.permissions.deny | contains(["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"]))' \
+    "$here/claude/managed-settings.json" >/dev/null
+}
+if check_claude_settings; then
+  ok "Claude hides commit attribution and keeps the read restrictions"
+else
+  fail "Claude attribution or read restrictions"
+fi
 check "a new Copilot profile omits agent co-authors" \
   'jq -e ".includeCoAuthoredBy == false" "$home/.copilot/settings.json" >/dev/null'
 echo '{ "theme": "dark" } // personal settings' >"$work/existing"
