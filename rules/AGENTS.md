@@ -40,8 +40,11 @@ They are mounted read-only from the stack repository: change them there, not her
 - After each successful commit, run `pr-review record-author <family>` in the same checkout for each
   agent family that wrote the change (`claude`, `codex`, `grok`, `copilot` or `antigravity`). For example,
   `git commit -m "Fix the retry limit" && pr-review record-author codex`. Record rewritten commits under
-  their new SHAs with `pr-review record-author <family> <sha>`. If the client lacks this command, report
-  the required client and server upgrade before review. Keep the commit message free of agent signatures.
+  their new SHAs with `pr-review record-author <family> <sha>`.
+- When a client such as Copilot uses a known Claude, OpenAI or Grok model, record both the client and
+  the model family. For example, Copilot using Claude runs `pr-review record-author copilot` and
+  `pr-review record-author claude`. Never guess the model. Report and resolve recording failures before
+  review. If the command is missing, the server and client need an upgrade. Keep AI signatures out of commit messages.
 - Before pushing, run the repository's lint and tests; if they fail, say so instead of pushing.
 - The container runs `pr-review` before `git push` of the current branch. A push without `VERDICT: APPROVE` does not leave the container.
 - Never skip git hooks: no `--no-verify` (or `-n` on commit), no `-c core.hooksPath=...`, no `SKIP=` for

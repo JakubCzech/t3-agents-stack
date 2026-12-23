@@ -28,6 +28,6 @@ The always-loaded rules already require a committed `HEAD`, `pr-review`, and `VE
   - OpenAI: the highest model available to Codex (`codex review -c model="<model>" --base <base branch>`);
   - Grok: the highest model available to the Grok CLI (`grok -p --model <model>`).
   For each commit since the last review, check the family names under `$(git rev-parse --path-format=absolute --git-common-dir)/pr-review/authors/<sha>/`, the conversation and any older `Co-Authored-By` trailers.
-  Exclude each contributing family from Claude, OpenAI (Codex) and Grok. For example, OpenAI and Grok review a change by Claude and Copilot. If only one independent family remains, it reviews alone. If none remain, report that independent review is unavailable.
+  Exclude each contributing model family from Claude, OpenAI (Codex) and Grok, including models used through another client. For example, OpenAI and Grok review a change by Copilot using Claude. If only one independent family remains, it reviews alone. If none remain, report that independent review is unavailable.
 - The agent that changed the code then reads the reviews: it fixes every finding it agrees with, explains in the summary why it rejects any other, and names the reviewers and their models. Push the fixes and repeat the reviews for the new head.
 - Mark a pull request ready for review (`gh pr ready <PR>`) only once Copilot's review of the current head, or the local reviews that replaced it, have no open issues. Never merge pull requests.

@@ -54,7 +54,7 @@ else
 fi
 check "a new Copilot profile omits agent co-authors" \
   'jq -e ".includeCoAuthoredBy == false" "$home/.copilot/settings.json" >/dev/null &&
-   [ "$(stat -c %a "$home/.copilot/settings.json")" = 600 ]'
+   [ -n "$(find "$home/.copilot/settings.json" -type f -perm 600 -print)" ]'
 echo '{ "theme": "dark" } // personal settings' >"$work/existing"
 cp "$work/existing" "$home/.copilot/settings.json"
 check "startup preserves an existing Copilot profile byte for byte" \
