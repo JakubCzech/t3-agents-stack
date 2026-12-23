@@ -104,6 +104,32 @@ Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's r
 Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. The T3 0.1.14 setup guide also describes an ACP agent provider
 (driver `acpRegistry`) that recognizes a local `copilot` command; it is not set up here.
 
+### Commit authorship
+
+Install the version of [pr-review](https://github.com/JakubCzech/pr-review/blob/main/docs/review.md)
+that supports `record-author` on the [review server](reviewer.md) first, then in each agent instance.
+Check with `./agentctl <name> exec pr-review record-author --help` before updating the shared rules.
+Restart the GitHub watcher after updating it if you use comment-triggered reviews.
+
+The shared rules tell agents to omit AI signatures and retain human co-authors. After a successful
+commit the agent runs, for example, `pr-review record-author claude`. Each family gets a private
+marker for the full commit ID under the common Git directory. SSH reviews send the matching markers
+to the reviewer, where trusted clients can contribute to judge selection. A regular push carries
+only the Git history. A fresh clone or a rewritten commit needs its own markers.
+
+- [Claude Code](https://code.claude.com/docs/en/settings-reference#attribution) gets an empty commit
+  attribution and no session link from managed settings. Pull request text keeps its own setting.
+- For [Codex](https://github.com/openai/codex/pull/34769), turn off attribution in the Codex account
+  or workspace settings and start a new session. The workspace policy also covers pull requests.
+  The stack cannot change this account setting through `config.toml`.
+- [Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference)
+  gets `includeCoAuthoredBy: false` on startup if its settings file is missing. Existing files and
+  symlinks are preserved. For an existing profile, set this key to `false` in `~/.copilot/settings.json`
+  or run `./agentctl <name> exec copilot config --global includeCoAuthoredBy false` (the CLI reformats
+  the file and may remove comments). Repository settings can override the user setting.
+- Grok and Antigravity rely on the shared instructions. Git itself passes commit messages through
+  unchanged. Check the first new commit with `git log -1 --format=%B` after switching providers.
+
 ## Private package index
 Every instance mounts `PACKAGE_INDEX_DIR` (default `./package-index`, empty: PyPI) read-only as
 `/etc/package-index`, where pip and uv look for their system configuration (`XDG_CONFIG_DIRS`). A host job

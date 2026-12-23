@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep agent authorship out of new commit messages and record it privately for judge selection.
+  [Upgrade the review server and clients first](instances.md#commit-authorship).
 - Let the reviewer answer `/pr-review` comments on GitHub: `run-reviewer` keeps pr-review's watcher running while
   `~/.config/pr-review/github.json` in the reviewer's home enables it. Without that file nothing changes.
 - Show service and update problems at the top of the panel. Add active task search, filters,

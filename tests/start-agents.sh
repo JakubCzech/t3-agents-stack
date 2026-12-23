@@ -4,6 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 script=$here/bin/start-agents
+command -v jq >/dev/null || { echo "tests/start-agents.sh requires jq" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fails=0
@@ -16,6 +17,7 @@ echo "rules v1" >"$work/rules/AGENTS.md"
 echo "skill v1" >"$work/skills/pr-review/SKILL.md"
 echo "requested v1" >"$work/skills/pr-review-requested/SKILL.md"
 export AGENTS_SKILLS=$work/skills
+unset COPILOT_HOME
 run() { HOME=$work/home AGENTS_RULES=$work/rules/AGENTS.md "$script" "$@" >"$work/out" 2>&1; }
 home=$work/home
 
@@ -39,6 +41,33 @@ check "the skills link resolves once Claude has synced" '[ -d "$home/.agents/ski
 echo "rules v2" >"$work/rules/AGENTS.md.new" && mv "$work/rules/AGENTS.md.new" "$work/rules/AGENTS.md"
 check "a replaced rules file is seen through the link" 'grep -qx "rules v2" "$home/.claude/CLAUDE.md" && grep -qx "rules v2" "$home/.codex/AGENTS.md" && grep -qx "rules v2" "$home/.gemini/GEMINI.md"'
 check "a second run changes nothing and keeps no copies" 'run true && [ -z "$(ls -A "$home/.claude" | grep local-)" ] && [ ! -s "$work/out" ]'
+
+check_claude_settings() {
+  jq -e '.attribution.commit == "" and .attribution.sessionUrl == false and
+    (["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"] - .permissions.deny == [])' \
+    "$here/claude/managed-settings.json" >/dev/null
+}
+if check_claude_settings; then
+  ok "Claude hides commit attribution and keeps the read restrictions"
+else
+  fail "Claude attribution or read restrictions"
+fi
+check "a new Copilot profile omits agent co-authors" \
+  'jq -e ".includeCoAuthoredBy == false" "$home/.copilot/settings.json" >/dev/null &&
+   [ -n "$(find "$home/.copilot/settings.json" -type f -perm 600 -print)" ]'
+echo '{ "theme": "dark" } // personal settings' >"$work/existing"
+cp "$work/existing" "$home/.copilot/settings.json"
+check "startup preserves an existing Copilot profile byte for byte" \
+  'run true && cmp "$work/existing" "$home/.copilot/settings.json"'
+mkdir "$work/custom"
+ln -s "$work/missing" "$work/custom/settings.json"
+check "startup leaves a dangling settings link in a custom Copilot home alone" \
+  'COPILOT_HOME=$work/custom run true && [ -L "$work/custom/settings.json" ] && [ ! -e "$work/missing" ]'
+check "the default also applies in a fresh custom Copilot home" \
+  'COPILOT_HOME=$work/fresh run true && jq -e ".includeCoAuthoredBy == false" "$work/fresh/settings.json" >/dev/null'
+check "an unavailable Copilot home warns and still starts T3" \
+  'COPILOT_HOME=$work/existing run touch "$work/ran-copilot" && [ -f "$work/ran-copilot" ] &&
+   grep -q "could not set the Copilot commit default" "$work/out"'
 
 rm "$home/.codex/AGENTS.md" && : >"$home/.codex/AGENTS.md"
 check "an empty file (an old mount point) is replaced without a copy" \
