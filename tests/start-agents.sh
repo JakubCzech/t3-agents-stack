@@ -4,6 +4,7 @@
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 script=$here/bin/start-agents
+command -v jq >/dev/null || { echo "tests/start-agents.sh requires jq" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fails=0
@@ -43,7 +44,7 @@ check "a second run changes nothing and keeps no copies" 'run true && [ -z "$(ls
 
 check_claude_settings() {
   jq -e '.attribution.commit == "" and .attribution.sessionUrl == false and
-    (.permissions.deny | contains(["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"]))' \
+    (["Read(./.env)", "Read(./.env.*)", "Read(./secrets/**)"] - .permissions.deny == [])' \
     "$here/claude/managed-settings.json" >/dev/null
 }
 if check_claude_settings; then
@@ -52,7 +53,8 @@ else
   fail "Claude attribution or read restrictions"
 fi
 check "a new Copilot profile omits agent co-authors" \
-  'jq -e ".includeCoAuthoredBy == false" "$home/.copilot/settings.json" >/dev/null'
+  'jq -e ".includeCoAuthoredBy == false" "$home/.copilot/settings.json" >/dev/null &&
+   [ "$(stat -c %a "$home/.copilot/settings.json")" = 600 ]'
 echo '{ "theme": "dark" } // personal settings' >"$work/existing"
 cp "$work/existing" "$home/.copilot/settings.json"
 check "startup preserves an existing Copilot profile byte for byte" \
@@ -63,6 +65,9 @@ check "startup leaves a dangling settings link in a custom Copilot home alone" \
   'COPILOT_HOME=$work/custom run true && [ -L "$work/custom/settings.json" ] && [ ! -e "$work/missing" ]'
 check "the default also applies in a fresh custom Copilot home" \
   'COPILOT_HOME=$work/fresh run true && jq -e ".includeCoAuthoredBy == false" "$work/fresh/settings.json" >/dev/null'
+check "an unavailable Copilot home warns and still starts T3" \
+  'COPILOT_HOME=$work/existing run touch "$work/ran-copilot" && [ -f "$work/ran-copilot" ] &&
+   grep -q "could not set the Copilot commit default" "$work/out"'
 
 rm "$home/.codex/AGENTS.md" && : >"$home/.codex/AGENTS.md"
 check "an empty file (an old mount point) is replaced without a copy" \
