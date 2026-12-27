@@ -8,8 +8,8 @@
   `~/.config/pr-review/github.json` in the reviewer's home enables it. Without that file nothing changes.
 - Show service and update problems at the top of the panel. Add active task search, filters,
   elapsed time since submission and 24-hour and 7-day resource charts.
-- Pin T3 0.1.17, Claude Code 2.1.353, Codex 0.179.0, Grok 1.0.116, Copilot CLI 1.0.129,
-  Antigravity CLI 1.6.1, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
+- Pin T3 0.1.18, Claude Code 2.1.358, Codex 0.180.0, Grok 1.0.116, Copilot CLI 1.0.129,
+  Antigravity CLI 1.6.4, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
 - Move the pull-request procedure into `skills/pr-review` and keep the push gate in `rules/AGENTS.md`.
 - Add the `pr-review-requested` skill: a multi-model review of a pull request that waits for the user's review,
   by hand or from a T3 webhook task. It drafts comments and posts nothing.
