@@ -63,12 +63,15 @@ if [ -n "${CODEARTIFACT_DOMAIN:-}" ]; then
 fi
 
 # pr-review reads the limit as a whole number: with any other value a review of a comment would end before
-# it starts, as incomplete, and with 0 it would find every diff too large.
-diff_limit=${GITHUB_REVIEW_MAX_DIFF_BYTES:-400000}
-if ! [[ $diff_limit =~ ^0*[1-9][0-9]*$ ]]; then
+# it starts, as incomplete, and with 0 it would find every diff too large. Leading zeros are left out.
+default_diff_limit=400000
+diff_limit=${GITHUB_REVIEW_MAX_DIFF_BYTES:-$default_diff_limit}
+if [[ $diff_limit =~ ^0*([1-9][0-9]*)$ ]]; then
+  diff_limit=${BASH_REMATCH[1]}
+else
   echo "run-reviewer: GITHUB_REVIEW_MAX_DIFF_BYTES=\"$diff_limit\" is not a whole number above 0," \
-    "using 400000" >&2
-  diff_limit=400000
+    "using $default_diff_limit" >&2
+  diff_limit=$default_diff_limit
 fi
 
 # A file that cannot be read counts as enabled: the watcher then says in the log what is wrong with it.

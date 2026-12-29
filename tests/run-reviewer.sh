@@ -125,17 +125,20 @@ expect grep -q "GitHub watcher stopped (exit 1)" "$tmp/out"
 end
 rm "$HOME/fail"
 
-begin "the GitHub watcher reviews a diff of up to 400000 bytes by default"
-wait_for starts 1
-expect grep -qx 400000 "$HOME/limit"
-expect test ! -s "$tmp/out"
-end
-
-begin "the GitHub watcher takes another diff limit from the reviewer's settings" GITHUB_REVIEW_MAX_DIFF_BYTES=250000
-wait_for starts 1
-expect grep -qx 250000 "$HOME/limit"
-expect test ! -s "$tmp/out"
-end
+limit_is() { # <description> <the limit the watcher gets> <VAR=value>...: and nothing is reported
+  local limit=$2
+  begin "$1" "${@:3}"
+  wait_for starts 1
+  expect grep -qx "$limit" "$HOME/limit"
+  expect test ! -s "$tmp/out"
+  end
+}
+limit_is "the GitHub watcher reviews a diff of up to 400000 bytes by default" 400000
+limit_is "an empty diff limit in the reviewer's settings is the default too" 400000 GITHUB_REVIEW_MAX_DIFF_BYTES=
+limit_is "the GitHub watcher takes another diff limit from the reviewer's settings" 250000 \
+  GITHUB_REVIEW_MAX_DIFF_BYTES=250000
+limit_is "a diff limit reaches the GitHub watcher without its leading zeros" 250000 \
+  GITHUB_REVIEW_MAX_DIFF_BYTES=0250000
 
 for value in 400k 0 -1 "4 00"; do
   begin "a diff limit of \"$value\" is reported and replaced by the default" GITHUB_REVIEW_MAX_DIFF_BYTES="$value"
