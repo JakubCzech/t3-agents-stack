@@ -6,6 +6,8 @@
   [Upgrade the review server and clients first](instances.md#commit-authorship).
 - Let the reviewer answer `/pr-review` comments on GitHub: `run-reviewer` keeps pr-review's watcher running while
   `~/.config/pr-review/github.json` in the reviewer's home enables it. Without that file nothing changes.
+- Review a diff of up to 400000 bytes on a `/pr-review` comment, where pr-review alone stops at 300000.
+  `GITHUB_REVIEW_MAX_DIFF_BYTES` in `reviewer/reviewer.env` sets another limit. Reviews before a push keep theirs.
 - Show service and update problems at the top of the panel. Add active task search, filters,
   elapsed time since submission and 24-hour and 7-day resource charts.
 - Pin T3 0.1.18, Claude Code 2.1.358, Codex 0.180.0, Grok 1.0.116, Copilot CLI 1.0.129,

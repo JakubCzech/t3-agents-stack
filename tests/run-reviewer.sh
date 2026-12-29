@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # run-reviewer refuses a host whose AppArmor does not keep mounts to bwrap, and warns when bwrap fails.
-# It runs pr-review's watcher for GitHub comments only while the watcher's configuration enables it.
+# It runs pr-review's watcher for GitHub comments only while the watcher's configuration enables it,
+# and gives it the diff limit of such reviews.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
@@ -40,7 +41,8 @@ export HOME=$tmp/home
 check() {
   local what=$1 want=$2 pattern=$3 rc=0
   shift 3
-  env -u CODEARTIFACT_DOMAIN -u REVIEWER_IP PATH="$tmp:$PATH" USERNS=1 UNCONFINED=1 UNSHARE=1 BWRAP=0 "$@" \
+  env -u CODEARTIFACT_DOMAIN -u REVIEWER_IP -u GITHUB_REVIEW_MAX_DIFF_BYTES \
+    PATH="$tmp:$PATH" USERNS=1 UNCONFINED=1 UNSHARE=1 BWRAP=0 "$@" \
     timeout 2 reviewer/bin/run-reviewer > "$tmp/out" 2>&1 || rc=$?
   if [ "$rc" = "$want" ] && if [ -n "$pattern" ]; then grep -q "$pattern" "$tmp/out"; else [ ! -s "$tmp/out" ]; fi; then
     echo "ok   $what"
@@ -58,11 +60,12 @@ check "a process that may mount is refused" 1 "not refused a mount namespace" UN
 check "a probe that cannot run is refused" 1 "not refused a mount namespace" UNSHARE=127
 check "a failing bwrap is reported and the container stays up" 124 "bwrap does not work" BWRAP=1
 
-# The watcher: records its start, and on SIGTERM records its end after a moment, as when it stops a review.
-# With $HOME/fail it ends at once instead.
+# The watcher: records its diff limit and its start, and on SIGTERM records its end after a moment, as when it
+# stops a review. With $HOME/fail it ends at once instead.
 cat > "$HOME/.local/bin/pr-review" <<'STUB'
 #!/bin/sh
 trap '/bin/sleep 0.5; echo stopped >> "$HOME/stopped"; exit 0' TERM
+echo "${PR_REVIEW_MAX_DIFF_BYTES-not set}" >> "$HOME/limit"
 echo "$*" >> "$HOME/started"
 [ ! -e "$HOME/fail" ] || exit 1
 while :; do /bin/sleep 0.1; done
@@ -79,10 +82,12 @@ wait_for() { # <command...>: until it succeeds, for up to 20 s
   exit 1
 }
 starts() { [ -e "$HOME/started" ] && [ "$(wc -l < "$HOME/started")" -ge "$1" ]; }
-begin() { # <description>: a reviewer in the background, its pid in $reviewer
+begin() { # <description> <VAR=value>...: a reviewer in the background, its pid in $reviewer
   what=$1
-  rm -f "$HOME/started" "$HOME/stopped"
-  env -u CODEARTIFACT_DOMAIN -u REVIEWER_IP PATH="$tmp:$PATH" USERNS=1 UNCONFINED=1 UNSHARE=1 BWRAP=0 \
+  shift
+  rm -f "$HOME/started" "$HOME/stopped" "$HOME/limit"
+  env -u CODEARTIFACT_DOMAIN -u REVIEWER_IP -u GITHUB_REVIEW_MAX_DIFF_BYTES \
+    PATH="$tmp:$PATH" USERNS=1 UNCONFINED=1 UNSHARE=1 BWRAP=0 "$@" \
     reviewer/bin/run-reviewer > "$tmp/out" 2>&1 &
   reviewer=$!
 }
@@ -119,6 +124,29 @@ wait_for starts 2
 expect grep -q "GitHub watcher stopped (exit 1)" "$tmp/out"
 end
 rm "$HOME/fail"
+
+limit_is() { # <description> <the limit the watcher gets> <VAR=value>...: and nothing is reported
+  local limit=$2
+  begin "$1" "${@:3}"
+  wait_for starts 1
+  expect grep -qx "$limit" "$HOME/limit"
+  expect test ! -s "$tmp/out"
+  end
+}
+limit_is "the GitHub watcher reviews a diff of up to 400000 bytes by default" 400000
+limit_is "an empty diff limit in the reviewer's settings is the default too" 400000 GITHUB_REVIEW_MAX_DIFF_BYTES=
+limit_is "the GitHub watcher takes another diff limit from the reviewer's settings" 250000 \
+  GITHUB_REVIEW_MAX_DIFF_BYTES=250000
+limit_is "a diff limit reaches the GitHub watcher without its leading zeros" 250000 \
+  GITHUB_REVIEW_MAX_DIFF_BYTES=0250000
+
+for value in 400k 0 -1 "4 00"; do
+  begin "a diff limit of \"$value\" is reported and replaced by the default" GITHUB_REVIEW_MAX_DIFF_BYTES="$value"
+  wait_for starts 1
+  expect grep -qx 400000 "$HOME/limit"
+  expect grep -q "GITHUB_REVIEW_MAX_DIFF_BYTES=\"$value\" is not a whole number above 0" "$tmp/out"
+  end
+done
 
 echo '{"enabled": tru' > "$config"
 begin "a broken configuration is left to the GitHub watcher to report"

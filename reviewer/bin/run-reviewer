@@ -9,6 +9,8 @@
 # every CODEARTIFACT_REFRESH seconds (default 6 h), and every 5 minutes after a failure.
 # Another loop runs pr-review's watcher for /pr-review comments on GitHub (pr-review github watch) while
 # ~/.config/pr-review/github.json has "enabled": true, looked at every minute; without it nothing is started.
+# The watcher alone gets GITHUB_REVIEW_MAX_DIFF_BYTES (default 400000) as its PR_REVIEW_MAX_DIFF_BYTES, the
+# largest diff that such a comment reviews. Reviews that agents send before a push keep pr-review's limit.
 # It refuses to start on a host that lets any process here mount in a user namespace: the container's
 # security options (reviewer/compose.yml) count on the host's AppArmor allowing that to bwrap alone.
 set -uo pipefail
@@ -60,6 +62,18 @@ if [ -n "${CODEARTIFACT_DOMAIN:-}" ]; then
   refresher=$!
 fi
 
+# pr-review reads the limit as a whole number: with any other value a review of a comment would end before
+# it starts, as incomplete, and with 0 it would find every diff too large. Leading zeros are left out.
+default_diff_limit=400000
+diff_limit=${GITHUB_REVIEW_MAX_DIFF_BYTES:-$default_diff_limit}
+if [[ $diff_limit =~ ^0*([1-9][0-9]*)$ ]]; then
+  diff_limit=${BASH_REMATCH[1]}
+else
+  echo "run-reviewer: GITHUB_REVIEW_MAX_DIFF_BYTES=\"$diff_limit\" is not a whole number above 0," \
+    "using $default_diff_limit" >&2
+  diff_limit=$default_diff_limit
+fi
+
 # A file that cannot be read counts as enabled: the watcher then says in the log what is wrong with it.
 github_enabled() {
   [ -f "$github" ] && [ "$(jq '.enabled == true' "$github" 2>/dev/null)" != false ]
@@ -68,7 +82,7 @@ github_enabled() {
   trap 'kill ${!:-} 2>/dev/null; wait; exit 0' TERM
   while :; do
     if [ -x "$ui" ] && github_enabled; then
-      "$ui" github watch &
+      PR_REVIEW_MAX_DIFF_BYTES=$diff_limit "$ui" github watch &
       wait $!
       echo "run-reviewer: the GitHub watcher stopped (exit $?), looking again in 60 s" >&2
     fi
