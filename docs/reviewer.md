@@ -69,6 +69,12 @@ docker exec reviewer pkill -TERM -f 'pr_review github'
 `./agentctl reviewer exec pr-review github pause` stops it at once, until `resume`. Ending the watcher or restarting
 the container interrupts a requested review, which is then answered `Incomplete`.
 
+A requested review whose diff is larger than `GITHUB_REVIEW_MAX_DIFF_BYTES` is answered `Incomplete` as well. The
+default is 400000 bytes; set another value in `reviewer/reviewer.env` and apply it with `./agentctl reviewer up -d`
+when no review runs. `run-reviewer` gives the value to the watcher alone, as pr-review's `PR_REVIEW_MAX_DIFF_BYTES`,
+so the reviews that agents send before a push keep pr-review's own limit. A value that is not a whole number above
+0 is reported in the container's log and replaced by the default.
+
 Grok's sandbox: pr-review runs Grok with `--sandbox read-only`, which starts itself through bubblewrap and refuses
 to run without it. Codex runs its commands through bubblewrap too. Bubblewrap mounts inside a user namespace, so
 this container, unlike the agents, gets `seccomp/reviewer.json` (Docker's default profile plus `clone`, `unshare`,
