@@ -5,8 +5,6 @@
 #   ./agentctl <name> <compose args...>   e.g. up -d --build | ps | logs -f | down
 #   ./agentctl <name> exec <cmd...>       run a command in the instance (interactive)
 #   ./agentctl <name> pair [label]        print a T3 pairing token/QR (valid 5 min)
-#   ./agentctl reviewer <compose args...> the pr-review container (settings: reviewer/reviewer.env)
-#   ./agentctl reviewer exec <cmd...>     run a command in the reviewer container (interactive)
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 
@@ -31,7 +29,7 @@ instance_port() {
 }
 
 case "${1:-}" in
-  ""|-h|--help) sed -n "2,10p" "$0" | sed "s/^# \{0,1\}//"; exit 0 ;;
+  ""|-h|--help) sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$0"; exit 0 ;;
   list)
     rc=0
     for f in instances/*.env; do
@@ -41,10 +39,6 @@ case "${1:-}" in
       s=$(docker ps -a --filter "name=^agents-$n\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
       printf "%-12s port %-6s %s\n" "$n" "${p:-unknown}" "${s:-not created}"
     done
-    if [ -f reviewer/reviewer.env ]; then
-      s=$(docker ps -a --filter "name=^reviewer\$" --format "{{.Status}}") || { s="engine unavailable"; rc=1; }
-      printf "%-12s %-11s %s\n" "reviewer" "" "${s:-not created}"
-    fi
     exit "$rc" ;;
   new)
     name=${2:-}; port=${3:-}
@@ -74,29 +68,8 @@ case "${1:-}" in
     echo "      ./agentctl $name up -d"
     exit 0 ;;
   reviewer)
-    # An agents instance created as "reviewer" before the name was reserved keeps working as before
-    # (handled below). With both configured the name is ambiguous: refuse rather than guess, so that
-    # e.g. a login meant for the reviewer never lands in the agents' home.
-    if [ -e instances/reviewer.env ] && [ -e reviewer/reviewer.env ]; then
-      die "\"reviewer\" is both an agents instance and the reviewer container; rename the instance first. Meanwhile:
-  agents instance:     docker compose --env-file instances/reviewer.env <args> / docker exec -it agents-reviewer <cmd>
-  reviewer container:  docker compose --env-file reviewer/reviewer.env -f reviewer/compose.yml <args> / docker exec -it reviewer <cmd>"
-    fi
-    [ -e instances/reviewer.env ] || {
-    shift
-    env=reviewer/reviewer.env
-    [ -f "$env" ] || die "create $env from reviewer/reviewer.env.template first"
-    dc=(docker compose --env-file "$env" -f reviewer/compose.yml)
-    case "${1:-}" in
-      exec) shift; exec docker exec -it reviewer "$@" ;;
-      up|create)
-        image=$("${dc[@]}" config --images) || die "cannot read the reviewer compose configuration"
-        docker image inspect "$image" >/dev/null 2>&1 \
-          || die "image $image is missing: build it first with ./agentctl <instance> build"
-        exec "${dc[@]}" "$@" ;;
-      *) exec "${dc[@]}" "$@" ;;
-    esac
-    } ;;
+    # Do not route commands for the retired service into an older instance with the same name.
+    [ ! -e reviewer/reviewer.env ] || die "The reviewer service was retired. See docs/release-notes.md for migration steps." ;;
 esac
 
 name=$1; shift
