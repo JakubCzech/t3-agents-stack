@@ -269,13 +269,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(503)
                 return
             self.reply(200 if job else 404, job or {})
-        elif self.path == "/pr-review":
-            try:
-                url = stack.review_url(self.server.server_address[0])
-            except stack.OperationError as exc:
-                self.reply(503, str(exc).encode(), "text/plain; charset=utf-8")
-                return
-            self.reply(303, headers=[("Location", url)])
         else:
             self.reply(404)
 
@@ -323,7 +316,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError
                 target, mode = body["target"], body.get("mode", "now")
                 if (not isinstance(target, str) or target not in stack.inventory()
-                        or mode not in ("now", "idle", "rollback") or (target == "reviewer" and mode != "now")):
+                        or mode not in ("now", "idle", "rollback")):
                     raise ValueError
                 panel.jobs.enqueue(job_id, target, mode)
         except (ValueError, UnicodeError):

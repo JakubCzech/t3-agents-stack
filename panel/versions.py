@@ -7,8 +7,6 @@ import stack
 def versions():
     instances = {}
     for target, container in stack.inventory().items():
-        if target == "reviewer":
-            continue
         try:
             labels = stack.command("docker", "inspect", "--format",
                                    '{{index .Config.Labels "org.opencontainers.image.revision"}}|'

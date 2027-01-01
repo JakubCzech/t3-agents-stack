@@ -41,6 +41,10 @@ class Jobs:
                     id INTEGER PRIMARY KEY CHECK (id = 1), above INTEGER NOT NULL, percent REAL NOT NULL
                 );
             """)
+            # Release the single update slot on upgrade. Old notification links still resolve by job ID.
+            db.execute("""UPDATE jobs SET state='cancelled', stage=?, finished=?
+                          WHERE target='reviewer' AND state='queued'""",
+                       ("Panel nie obsługuje już tej usługi.", int(time.time())))
             for row in db.execute("SELECT id FROM jobs WHERE state='running'").fetchall():
                 self.schedule_deliveries(db, row["id"])
             db.execute("UPDATE jobs SET state='interrupted', stage=?, finished=? WHERE state='running'",
@@ -119,4 +123,5 @@ class Jobs:
 
     def recent(self):
         with self.db() as db:
-            return [dict(row) for row in db.execute("SELECT * FROM jobs ORDER BY rowid DESC LIMIT 20")]
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM jobs WHERE target != 'reviewer' ORDER BY rowid DESC LIMIT 20")]

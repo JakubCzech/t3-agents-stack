@@ -36,10 +36,8 @@ function newRequest(target) {
 function openUpdate(target) {
   request = newRequest(target);
   byId("dialog-title").textContent = "Aktualizacja · " + target;
-  byId("detail").textContent = target === "reviewer"
-    ? "Przywrócenie kontenera z konfiguracji hosta i instalacja najnowszego pr-review mogą przerwać trwające recenzje."
-    : "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
-  byId("idle-option").hidden = target === "reviewer";
+  byId("detail").textContent = "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
+  byId("idle-option").hidden = false;
   byId("idle-mode").checked = byId("idle-mode").disabled = false;
   byId("submit").textContent = "Zleć aktualizację";
   byId("feedback").textContent = "";
@@ -94,16 +92,14 @@ function attentionItems(data) {
   const items = [];
   if (!data.issue) {
     for (const i of data.instances) {
-      const review = i.target === "reviewer";
-      const target = review ? "pr-review" : i.target;
-      const link = review ? "review" : "instance-" + i.target;
+      const link = "instance-" + i.target;
       if (i.state !== "running") {
-        items.push([link, target, states[i.state] || i.state]);
+        items.push([link, i.target, states[i.state] || i.state]);
       } else {
         const missing = [];
         if (!i.stats) missing.push("CPU i RAM");
-        if (!review && !i.activity) missing.push("zadania");
-        if (missing.length) items.push([link, target, "Brak danych · " + missing.join(", ")]);
+        if (!i.activity) missing.push("zadania");
+        if (missing.length) items.push([link, i.target, "Brak danych · " + missing.join(", ")]);
       }
     }
   }
@@ -119,8 +115,7 @@ function attentionItems(data) {
     seen.add(job.target);
     if (job.state === "success") continue;
     const action = job.mode === "rollback" ? "Przywracanie obrazu" : "Aktualizacja";
-    items.push(["job-" + job.id, job.target === "reviewer" ? "pr-review" : job.target,
-      action + " · " + phases[job.state]]);
+    items.push(["job-" + job.id, job.target, action + " · " + phases[job.state]]);
   }
   return items;
 }
@@ -159,7 +154,7 @@ function drawTasks() {
   let available = 0;
   taskTimes = [];
   for (const i of taskData.instances) {
-    if (i.target === "reviewer" || i.state !== "running" || (target && i.target !== target)) continue;
+    if (i.state !== "running" || (target && i.target !== target)) continue;
     if (!i.activity) {
       notices.push(empty(i.target + " · Dane o zadaniach są niedostępne."));
       continue;
@@ -201,7 +196,7 @@ function renderTasks(data) {
     for (const [value, label] of Object.entries(taskStates)) byId("task-state").append(new Option(label, value));
   }
   const select = byId("task-target");
-  const targets = data.instances.filter(i => i.target !== "reviewer").map(i => i.target);
+  const targets = data.instances.map(i => i.target);
   if (select.length !== targets.length + 1 || targets.some((name, i) => select.options[i + 1].value !== name)) {
     const previous = select.value;
     select.replaceChildren(new Option("Wszystkie instancje", ""), ...targets.map(name => new Option(name, name)));
@@ -212,7 +207,8 @@ function renderTasks(data) {
 }
 
 function render(data) {
-  // A tab can outlive a rollback to the hourly API.
+  // A tab can outlive a rollback to a server that lists the legacy service or only supports hourly data.
+  data.instances = data.instances.filter(i => i.target !== "reviewer");
   const hourlyOnly = !data.window;
   byId("range-24h").disabled = byId("range-7d").disabled = hourlyOnly;
   if (hourlyOnly) {
@@ -231,26 +227,15 @@ function render(data) {
   renderAttention(data);
   renderTasks(data);
   signature = key;
-  const agents = data.instances.filter(i => i.target !== "reviewer");
+  const agents = data.instances;
   const online = agents.filter(i => i.state === "running");
   const unknown = online.some(i => !i.activity);
   const busy = Boolean(data.issue) || data.jobs.some(j => ["queued", "running"].includes(j.state));
-  const review = data.instances.find(i => i.target === "reviewer");
   const total = online.reduce((n, i) => n + (i.activity?.total || 0), 0);
   byId("online").textContent = data.sampled ? online.length + " / " + agents.length : "—";
   byId("active").textContent = !data.sampled || (unknown && !total) ? "—" : total + (unknown ? "+" : "");
-  byId("review-state").textContent = review ? (states[review.state] || review.state) : "—";
   byId("instances").replaceChildren(...(agents.length ? agents.map(i => card(i, busy, data.versions))
     : [empty(data.sampled ? "Brak skonfigurowanych instancji T3." : "Oczekiwanie na dane z hosta.")]));
-  const controls = node("div", undefined, "controls");
-  if (review?.state === "running") {
-    const link = node("a", "Otwórz pr-review ↗", "action primary");
-    link.href = "/pr-review"; link.target = "_blank"; link.rel = "noopener noreferrer";
-    controls.append(link);
-  }
-  if (review) controls.append(updateButton(review, busy));
-  else controls.append(node("span", data.sampled ? "Usługa nie jest skonfigurowana." : "Oczekiwanie na dane.", "meta"));
-  byId("review-tools").replaceChildren(controls);
   renderMetrics(data);
   renderDisk(data);
   byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(jobRow) : [empty("Brak zleconych aktualizacji.")]));
@@ -262,7 +247,7 @@ function jobRow(job) {
   row.id = "job-" + job.id;
   const head = node("div", undefined, "row-head");
   const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
-  const title = job.mode === "rollback" ? job.target + " · obraz" : (job.target === "reviewer" ? "pr-review" : job.target);
+  const title = job.mode === "rollback" ? job.target + " · obraz" : job.target;
   head.append(node("strong", title), badge(job.mode === "idle" && job.state === "queued" ? "Czeka na bezczynność" : phases[job.state], kind));
   row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
     (job.stage ? " · " + job.stage : ""), "meta"));

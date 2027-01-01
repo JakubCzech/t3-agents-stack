@@ -87,7 +87,7 @@ test("attention links distinguish missing readings from stopped instances and re
   const {context} = load(async () => ({ok: false, json: async () => ({})}));
   const running = {state: "running", stats: {}, activity: {total: 0, tasks: []}};
   const data = {
-    instances: [{...running, target: "ok"}, {...running, target: "reviewer", activity: null},
+    instances: [{...running, target: "ok"},
       {state: "dead", target: "down"}, {state: "running", target: "partial"}],
     diskSampled: 100, disk: null, diskAlert: {above: true, threshold: 90},
     jobs: [{target: "ok", state: "success"}, {target: "ok", state: "failed"},
@@ -167,9 +167,27 @@ function stubSections(context) {
   vm.runInContext(`
     renderAttention = renderTasks = renderMetrics = renderDisk = showLinkedJob = () => {};
     node = () => ({append() {}});
-    for (const id of ["instances", "review-tools", "jobs"]) byId(id).replaceChildren = () => {};
+    for (const id of ["instances", "jobs"]) byId(id).replaceChildren = () => {};
   `, context);
 }
+
+test("a server rollback never offers instance actions or charts for the legacy service", () => {
+  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+  stubSections(context);
+  const seen = [];
+  context.card = instance => instance.target;
+  element("instances").replaceChildren = (...targets) => seen.push(targets);
+  for (const section of ["renderAttention", "renderTasks", "renderMetrics"]) {
+    context[section] = data => seen.push(Array.from(data.instances, i => i.target));
+  }
+  context.render({sampled: 100, jobs: [], instances: [
+    {target: "work", state: "running", activity: {total: 1}},
+    {target: "reviewer", state: "running", activity: null},
+  ]});
+  assert.equal(element("online").textContent, "1 / 1");
+  assert.equal(element("active").textContent, "1");
+  assert.deepEqual(seen, [["work"], ["work"], ["work"], ["work"]]);
+});
 
 test("an hourly server rollback falls back to the server clock and disables longer ranges", async () => {
   const paths = [], data = {diskSampled: 6012, instances: [], jobs: []};

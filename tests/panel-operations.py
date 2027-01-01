@@ -61,6 +61,23 @@ class Operations(unittest.TestCase):
             after.cancel("idle")
         self.assertEqual(after.get("old")["state"], "success")
 
+    def test_upgrade_releases_old_service_jobs_but_preserves_results_by_id(self):
+        jobs = Jobs(self.path)
+        jobs.enqueue("running", "reviewer")
+        jobs.take()
+        jobs = Jobs(self.path)
+        jobs.enqueue("queued", "reviewer")
+        with jobs.db() as db:
+            db.execute("INSERT INTO metrics VALUES ('reviewer', 6000, 20, 128)")
+        jobs = Jobs(self.path)
+        self.assertIsNone(jobs.take())
+        self.assertEqual(jobs.get("running")["state"], "interrupted")
+        self.assertEqual(jobs.get("queued")["state"], "cancelled")
+        self.assertEqual(jobs.recent(), [])
+        self.assertEqual(telemetry.history(jobs, 6000), {})
+        jobs.enqueue("fresh", "work")
+        self.assertEqual(jobs.take()["target"], "work")
+
     def test_idle_waits_for_observable_zero_before_build_and_before_recreate(self):
         jobs = Jobs(self.path)
         jobs.enqueue("idle", "work", "idle")
@@ -131,7 +148,7 @@ class Operations(unittest.TestCase):
             ([stack.OperationError()], "Nie udało się potwierdzić"),
         ]:
             with self.subTest(fragment=fragment), patch.object(stack, "command", side_effect=result):
-                self.assertIn(fragment, stack.diagnosis("agents-work", "old", "work"))
+                self.assertIn(fragment, stack.diagnosis("agents-work", "old"))
 
     def test_metric_buckets_units_gaps_expiry_and_restart(self):
         jobs = Jobs(self.path)
@@ -451,8 +468,6 @@ class Operations(unittest.TestCase):
                 patch.object(stack, "command", side_effect=stack.OperationError("missing")):
             with self.assertRaisesRegex(stack.OperationError, "Brak zapisanego"):
                 stack.rollback("work", lambda _stage: None)
-        with self.assertRaisesRegex(stack.OperationError, "pr-review"):
-            stack.rollback("reviewer", lambda _stage: None)
 
     def test_rollback_job_does_not_run_an_update(self):
         jobs = Jobs(self.path)

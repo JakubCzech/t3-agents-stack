@@ -22,17 +22,16 @@ h1, h2, h3, p { margin: 0 }
 h1 { font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -.065em; line-height: 1.1 }
 h2 { font-size: 1.25rem; letter-spacing: -.035em; margin: 0 0 14px }
 h3 { font: 600 1.1rem/1.35 "IBM Plex Mono", ui-monospace, monospace; overflow-wrap: anywhere }
-.metrics { display: grid; grid-template-columns: repeat(3, 1fr); background: #203227; border: 1px solid #3c5441; border-radius: 14px; padding: 22px 0 }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: #203227; border: 1px solid #3c5441; border-radius: 14px; padding: 22px 0 }
 .metrics > div { padding: 0 24px; border-left: 1px solid #435749 }
 .metrics > div:first-child { border: 0 }
 .metrics span, .metrics strong { display: block }
 .metrics strong { font-size: 2.3rem; font-variant-numeric: tabular-nums; color: var(--green); line-height: 1.35; letter-spacing: -.045em }
-.metrics .service-metric { font-size: 1.35rem; padding-top: .55rem }
 .layout { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(245px, 1fr); gap: 30px; margin: 30px 0 }
 section { margin-bottom: 28px }
 .stack { display: grid; gap: 10px }
-.card, .rows, .review { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden }
-.card, .review { padding: 17px 19px }
+.card, .rows { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow: hidden }
+.card { padding: 17px 19px }
 .row { padding: 14px 18px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere }
 .row:last-child { border: 0 }
 .row-title { font-weight: 600 }
@@ -43,12 +42,12 @@ section { margin-bottom: 28px }
 .readings { display: flex; gap: 10px 24px; flex-wrap: wrap; margin-top: 13px; font-size: .88rem; font-variant-numeric: tabular-nums }
 .readings small { color: var(--muted); margin-right: 5px }
 .controls { margin-top: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px }
-button, a.action { color: var(--text); text-decoration: none; font-family: inherit; font-size: .9rem; font-weight: 600; background: transparent; border: 1px solid #586b60; border-radius: 7px; min-height: 44px; padding: 10px 14px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer }
-button:hover:enabled, a.action:hover { background: #2d3d34 }
+button { color: var(--text); text-decoration: none; font-family: inherit; font-size: .9rem; font-weight: 600; background: transparent; border: 1px solid #586b60; border-radius: 7px; min-height: 44px; padding: 10px 14px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer }
+button:hover:enabled { background: #2d3d34 }
 button:focus-visible, a:focus-visible { outline: 2px solid var(--green); outline-offset: 3px }
 button:disabled { opacity: .46; cursor: default }
-button.primary, a.primary { background: var(--green); color: #192516; border-color: var(--green) }
-button.primary:hover:enabled, a.primary:hover { background: #c9f5ae }
+button.primary { background: var(--green); color: #192516; border-color: var(--green) }
+button.primary:hover:enabled { background: #c9f5ae }
 .empty { padding: 16px 18px; color: var(--muted); font-size: .92rem }
 .notice, #feedback:not(:empty) { color: var(--amber); margin: 10px 0; overflow-wrap: anywhere }
 dialog { width: min(430px, 92vw); border-radius: 14px; border: 1px solid #546459; background: #202b25; color: var(--text); padding: 23px }
@@ -59,8 +58,8 @@ dialog p { color: #d3ded5 }
   .wrap { width: calc(100% - 28px) } .top { min-height: 54px }
   .heading { display: block; margin: 24px 0 18px } #timestamp { display: block; margin-top: 7px }
   .metrics { padding: 14px 0 } .metrics > div { padding: 0 10px }
-  .metrics span { font-size: .75rem } .metrics strong { font-size: 1.8rem } .metrics .service-metric { font-size: .95rem }
-  .layout { grid-template-columns: 1fr; gap: 0; margin-top: 23px } .card, .review { padding: 15px }
+  .metrics span { font-size: .75rem } .metrics strong { font-size: 1.8rem }
+  .layout { grid-template-columns: 1fr; gap: 0; margin-top: 23px } .card { padding: 15px }
 }
 .versions, #metric-target, #push-info { margin: 10px 0; font-size: .88rem }
 .versions p, figure { margin: 4px 0 }
@@ -79,7 +78,7 @@ figure small { color: var(--muted) }
 #alerts a + a { border-top: 1px solid #4b4333 }
 #alerts a::after { content: '↓'; margin-left: auto; color: var(--amber) }
 #alerts a:hover { text-decoration: underline }
-.card:target, #review:target, #disk-title:target { outline: 2px solid var(--amber); outline-offset: -2px }
+.card:target, #disk-title:target { outline: 2px solid var(--amber); outline-offset: -2px }
 :target { scroll-margin-top: 16px }
 .filters, .ranges { display: flex; flex-wrap: wrap; gap: 8px }
 .filters input, .filters select, #metric-target { font: inherit; color: var(--text); border-radius: 7px; background: var(--surface); padding: 8px; border: 1px solid #586b60; min-width: 0; min-height: 44px }
@@ -93,7 +92,7 @@ figure small { color: var(--muted) }
 .ranges [aria-pressed=true] { color: var(--green); background: #243d2b; border-color: var(--green) }
 @media (max-width: 720px) {
   .layout { grid-template-columns: minmax(0, 1fr) }
-  .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); overflow-wrap: anywhere }
+  .metrics { overflow-wrap: anywhere }
   #alerts a { gap: 8px; font-size: .9rem }
   .filters select { flex-basis: 45% }
 }
