@@ -34,7 +34,8 @@ review-context prepare origin/main
 
 The helper uses Git and Python's standard library. Run it from the checkout. It writes no approval,
 installs no hook, runs no project checks and calls no review provider. The scan recognizes common
-token shapes and private key headers. It cannot detect every secret. See
+token shapes and private key headers. It cannot detect every secret. Merge commits are compared
+with their first parent, so a line inherited from another branch can also trigger a warning. See
 [commit authorship](instances.md#commit-authorship) for marker storage and migration.
 
 ## Trust and review history

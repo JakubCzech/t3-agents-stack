@@ -54,7 +54,8 @@ They are mounted read-only from the stack repository: change them there, not her
 
 - Before every push, follow `t3-review` at `/etc/agents-skills/t3-review/SKILL.md`. Commit first and have a fresh
   T3 child thread review that exact commit against the target branch. Prefer a model family that did not
-  contribute. The author cannot approve their own work. Git does not enforce this rule.
+  contribute. If only a contributing family is available, still use a fresh child and disclose the overlap.
+  Only the reviewer thread may issue the verdict. Git does not enforce this rule.
 - Push only after an explicit `VERDICT: APPROVE` with no unresolved blockers, passing checks and an unchanged
   head and base. If the review cannot run or is incomplete, report why and do not push. After a fix, repeat
   the checks and review. Report the reviewer, reviewed commit, verdict and any remaining suggestions.

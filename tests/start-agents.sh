@@ -43,6 +43,11 @@ check "only the old stack-managed link is removed" \
 check "agent sessions have the review helper and standard Git" \
   'PATH=/usr/bin:/bin run sh -c "command -v review-context && command -v git" &&
    grep -Fxq "$here/bin/review-context" "$work/out" && grep -Fxq /usr/bin/git "$work/out"'
+check "the shipped rules and skills start together in a fresh home" \
+  'HOME=$work/fresh-stack AGENTS_RULES=$here/rules/AGENTS.md AGENTS_SKILLS=$here/skills "$script" true &&
+   grep -Fq /etc/agents-skills/t3-review/SKILL.md "$work/fresh-stack/.codex/AGENTS.md" &&
+   grep -qx "name: t3-review" "$work/fresh-stack/.agents/skills/t3-review/SKILL.md" &&
+   test -r "$work/fresh-stack/.agents/skills/pr-review-requested/SKILL.md"'
 
 # A local bare remote exercises the same command an agent gets, with no review service or verdict.
 native_push() (
