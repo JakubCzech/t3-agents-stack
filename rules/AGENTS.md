@@ -37,16 +37,12 @@ They are mounted read-only from the stack repository: change them there, not her
 - Small, focused commits with imperative messages; reference the ticket if one exists.
 - Omit AI `Co-Authored-By` trailers, generated-by lines and agent session links from commit messages.
   Preserve human co-authors and other trailers.
-- After each successful commit, run `pr-review record-author <family>` in the same checkout for each
-  agent family that wrote the change (`claude`, `codex`, `grok`, `copilot` or `antigravity`). For example,
-  `git commit -m "Fix the retry limit" && pr-review record-author codex`. Record rewritten commits under
-  their new SHAs with `pr-review record-author <family> <sha>`.
-- When a client such as Copilot uses a known Claude, OpenAI or Grok model, record both the client and
-  the model family. For example, Copilot using Claude runs `pr-review record-author copilot` and
-  `pr-review record-author claude`. Never guess the model. Report and resolve recording failures before
-  review. If the command is missing, the server and client need an upgrade. Keep AI signatures out of commit messages.
-- Before pushing, run the repository's lint and tests; if they fail, say so instead of pushing.
-- The container runs `pr-review` before `git push` of the current branch. A push without `VERDICT: APPROVE` does not leave the container.
+- After each successful commit, run `review-context record-author <family>` in the same checkout for each
+  contributing family (`claude`, `codex`, `grok`, `copilot` or `antigravity`). Record rewritten commits under
+  their new SHAs with `review-context record-author <family> <sha>`. When the underlying model is known,
+  record its family as well as the client (e.g. `copilot` and `claude`). Never guess. Resolve recording errors
+  before review. Leave human commits alone.
+- Run the repository's lint and tests before pushing. If they fail, report the failure and stop the push.
 - Never skip git hooks: no `--no-verify` (or `-n` on commit), no `-c core.hooksPath=...`, no `SKIP=` for
   pre-commit. A hook that fails is a finding to fix or to report, not to bypass.
 - Make checks pass by fixing the code, not by weakening the checks: do not loosen linter, formatter, type
@@ -54,17 +50,21 @@ They are mounted read-only from the stack repository: change them there, not her
   `eslint-disable`, `skip` or `xfail` to silence a failure. When such a change is right in itself (a false
   positive, a rule that does not fit the code), make it in its own commit and say why in the summary.
 
-# Code review before pushing (pr-review)
+# Review in T3
 
-- Before every push, commit your work and run `pr-review` on that `HEAD`. Push only when the verdict is
-  `VERDICT: APPROVE`. Do not change `~/.ssh`, the `pr-review.remote` git setting or `PR_REVIEW_*` variables
-  to get around a failure. Include the verdict in the summary.
-- The `pr-review` skill has the review steps, the Copilot poll, and the fallback model commands.
+- Before every push, follow `t3-review` at `/etc/agents-skills/t3-review/SKILL.md`. Commit first and have a fresh
+  T3 child thread review that exact commit against the target branch. Prefer a model family that did not
+  contribute. The author cannot approve their own work. Git does not enforce this rule.
+- Push only after an explicit `VERDICT: APPROVE` with no unresolved blockers, passing checks and an unchanged
+  head and base. If the review cannot run or is incomplete, report why and do not push. After a fix, repeat
+  the checks and review. Report the reviewer, reviewed commit, verdict and any remaining suggestions.
+- When delegated a branch review, read committed code only. Do not edit, delegate, push or post a review.
+  For incoming GitHub review requests use the separate `pr-review-requested` skill.
 
 # Pull requests
 
-- Open new pull requests as drafts (`gh pr create --draft`). After every push, request a Copilot review.
-- Never merge pull requests. The `pr-review` skill says when a draft becomes ready.
+- Open new pull requests as drafts. Request Copilot only if the user asks or the repository requires it.
+- Follow `t3-review` for the checks before marking a draft ready. Never merge pull requests.
 
 # Safety
 

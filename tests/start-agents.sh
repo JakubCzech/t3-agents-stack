@@ -12,14 +12,17 @@ ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1"; fails=$((fails + 1)); }
 check() { if eval "$2"; then ok "$1"; else fail "$1"; fi; }
 
-mkdir -p "$work/rules" "$work/home" "$work/skills/pr-review" "$work/skills/pr-review-requested"
+mkdir -p "$work/rules" "$work/home" "$work/skills/t3-review" "$work/skills/pr-review-requested"
 echo "rules v1" >"$work/rules/AGENTS.md"
-echo "skill v1" >"$work/skills/pr-review/SKILL.md"
+echo "skill v1" >"$work/skills/t3-review/SKILL.md"
 echo "requested v1" >"$work/skills/pr-review-requested/SKILL.md"
 export AGENTS_SKILLS=$work/skills
 unset COPILOT_HOME
 run() { HOME=$work/home AGENTS_RULES=$work/rules/AGENTS.md "$script" "$@" >"$work/out" 2>&1; }
 home=$work/home
+mkdir -p "$home/.claude/skills" "$home/.agents/skills/pr-review" "$home/.gemini/antigravity-cli/skills"
+ln -s "$work/skills/pr-review" "$home/.claude/skills/pr-review"
+ln -s "$work/personal" "$home/.gemini/antigravity-cli/skills/pr-review"
 
 check "runs the given command (exec, its exit code)" 'run sh -c "echo started; exit 7"; [ $? = 7 ] && grep -qx started "$work/out"'
 run true
@@ -28,14 +31,34 @@ check "links ~/.codex/AGENTS.md to the rules" '[ "$(readlink "$home/.codex/AGENT
 check "links ~/.gemini/GEMINI.md to the rules" '[ "$(readlink "$home/.gemini/GEMINI.md")" = "$work/rules/AGENTS.md" ]'
 check "links ~/.agents/skills/synced to the Claude skills" '[ "$(readlink "$home/.agents/skills/synced")" = ../../.claude/skills/synced ]'
 check "links the review skill for Claude, Codex and Antigravity" \
-  '[ "$(readlink "$home/.claude/skills/pr-review")" = "$work/skills/pr-review" ] &&
-   [ "$(readlink "$home/.agents/skills/pr-review")" = "$work/skills/pr-review" ] &&
-   [ "$(readlink "$home/.gemini/antigravity-cli/skills/pr-review")" = "$work/skills/pr-review" ]'
+  '[ "$(readlink "$home/.claude/skills/t3-review")" = "$work/skills/t3-review" ] &&
+   [ "$(readlink "$home/.agents/skills/t3-review")" = "$work/skills/t3-review" ] &&
+   [ "$(readlink "$home/.gemini/antigravity-cli/skills/t3-review")" = "$work/skills/t3-review" ]'
 check "links the requested-review skill for Claude, Codex and Cursor" \
   '[ "$(readlink "$home/.claude/skills/pr-review-requested")" = "$work/skills/pr-review-requested" ] &&
    [ "$(readlink "$home/.agents/skills/pr-review-requested")" = "$work/skills/pr-review-requested" ]'
-check "git on PATH is the push wrapper" \
-  'run sh -c "command -v git" && grep -qx "$here/bin/git" "$work/out"'
+check "only the old stack-managed link is removed" \
+  '[ ! -L "$home/.claude/skills/pr-review" ] && [ -d "$home/.agents/skills/pr-review" ] &&
+   [ "$(readlink "$home/.gemini/antigravity-cli/skills/pr-review")" = "$work/personal" ]'
+check "agent sessions have the review helper and standard Git" \
+  'PATH=/usr/bin:/bin run sh -c "command -v review-context && command -v git" &&
+   grep -Fxq "$here/bin/review-context" "$work/out" && grep -Fxq /usr/bin/git "$work/out"'
+
+# A local bare remote exercises the same command an agent gets, with no review service or verdict.
+native_push() (
+  export PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  run git init -q --bare "$work/remote" &&
+    run git init -q -b feature "$work/source" &&
+    run git -C "$work/source" -c user.name=test -c user.email=test@example.com commit -qm change --allow-empty &&
+    run git -C "$work/source" remote add origin "$work/remote" &&
+    run git -C "$work/source" push -q origin feature &&
+    run git -C "$work/remote" show-ref --verify --quiet refs/heads/feature || return 1
+  printf '#!/bin/sh\necho project-hook >&2\nexit 1\n' >"$work/source/.git/hooks/pre-push"
+  chmod +x "$work/source/.git/hooks/pre-push"
+  run git -C "$work/source" -c user.name=test -c user.email=test@example.com commit -qm next --allow-empty &&
+    ! run git -C "$work/source" push -q origin feature && grep -qx project-hook "$work/out"
+)
+check "Git accepts a local push without a verdict and still honors the project hook" native_push
 mkdir -p "$home/.claude/skills/synced/b/docx"
 check "the skills link resolves once Claude has synced" '[ -d "$home/.agents/skills/synced/b/docx" ]'
 echo "rules v2" >"$work/rules/AGENTS.md.new" && mv "$work/rules/AGENTS.md.new" "$work/rules/AGENTS.md"
@@ -83,10 +106,10 @@ check "a link to somewhere else is re-pointed" 'run true && [ "$(readlink "$home
 rm "$home/.agents/skills/synced" && mkdir -p "$home/.agents/skills/synced/mine"
 check "a real skills directory is left alone, with a warning" \
   'run true && [ -d "$home/.agents/skills/synced/mine" ] && [ ! -L "$home/.agents/skills/synced" ] && grep -q "is a directory" "$work/out"'
-rm "$home/.claude/skills/pr-review" && mkdir -p "$home/.claude/skills/pr-review/local"
+rm "$home/.claude/skills/t3-review" && mkdir -p "$home/.claude/skills/t3-review/local"
 check "a directory at the skill path stops startup" \
-  '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/pr-review/local" ]'
-rm -rf "$home/.claude/skills/pr-review"
+  '! run touch "$work/ran-skill-dir" && [ ! -e "$work/ran-skill-dir" ] && [ -d "$home/.claude/skills/t3-review/local" ]'
+rm -rf "$home/.claude/skills/t3-review"
 rm "$home/.agents/skills/pr-review-requested" && mkdir "$home/.agents/skills/pr-review-requested"
 check "a directory at the requested-review path is left alone, with a warning, and T3 starts" \
   'run touch "$work/ran-requested-dir" && [ -e "$work/ran-requested-dir" ] &&
@@ -103,7 +126,7 @@ check "a skills directory that is not mounted warns and still starts" \
 mkdir -p "$work/empty-skills"
 check "a mounted skills directory without the skill stops startup" \
   '! HOME=$home AGENTS_RULES=$work/rules/AGENTS.md AGENTS_SKILLS=$work/empty-skills "$script" touch "$work/ran-empty" >"$work/out" 2>&1 &&
-   [ ! -e "$work/ran-empty" ] && grep -Fq "$work/empty-skills/pr-review/SKILL.md" "$work/out"'
+   [ ! -e "$work/ran-empty" ] && grep -Fq "$work/empty-skills/t3-review/SKILL.md" "$work/out"'
 check "missing rules stop startup before running the command" \
   '! HOME=$home AGENTS_RULES=$work/none "$script" touch "$work/ran" >"$work/out" 2>&1 && [ ! -e "$work/ran" ] && grep -Fq "$work/none" "$work/out"'
 # A file where the directory should be: the link cannot be made (also as root, unlike a chmod).
