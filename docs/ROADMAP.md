@@ -7,8 +7,7 @@ Use this roadmap to propose and track future features.
 | Feature | User outcome | Stage |
 | --- | --- | --- |
 | Pinned CLI and toolchain bump | Instances build with the versions named in `compose.yml` and `Dockerfile`. | Delivered |
-| Review skill | The long review procedure loads when a push or pull request needs it. The push gate stays in `rules/AGENTS.md`. | Delivered |
-| `git` push wrapper | A forgotten `pr-review` blocks a branch push inside the container. Project hooks stay in place. | Delivered |
+| T3 review threads | Agents review committed changes in a fresh child thread before pushing. Git uses the project's hooks. [Procedure](review.md) | Delivered |
 | Repository `AGENTS.md` | An agent editing this tree sees `tests/run.sh` and the pin and secret rules. | Delivered |
 | Browser check | A user-visible web change is exercised in a browser. | Delivered |
 | Claude dotenv deny | Managed settings deny Claude reads of `.env` and `secrets/**` without replacing user settings. | Delivered |
@@ -29,18 +28,6 @@ Use this roadmap to propose and track future features.
 | Target | After the allowlist is checked against live CLI traffic. |
 | Acceptance | A new connection to a host outside the list fails, and GitHub, package indexes and the model APIs used by the pinned CLIs still work. |
 | Delivery evidence | None. The note does not change packets. |
-
-### Separate user for reviewer checks
-
-| Field | What to record |
-| --- | --- |
-| Feature and owner | Run trusted lint and tests as a user that cannot read the reviewer home. Owner: pr-review. |
-| User outcome | A review command cannot read the CodeArtifact token or the Bedrock key. |
-| Scope and dependencies | Blocked on pr-review. This image can add a uid; only pr-review can drop to it before the test command. A change that only adds the user does not meet the acceptance. |
-| Stage | Deferred |
-| Target | When pr-review can start the check as that user. |
-| Acceptance | The test process cannot read `~/.config/uv/uv.toml` or `~/.aws`. The reviewer dashboard still can. |
-| Delivery evidence | Documented as planned in [reviewer.md](reviewer.md). |
 
 ## Feature proposal template
 

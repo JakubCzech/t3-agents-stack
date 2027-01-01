@@ -1,23 +1,54 @@
 # Release notes
 
-## Unreleased
+## v2027.01.02 · T3 thread reviews (candidate)
 
-This change pins the current agent CLIs and toolchain, moves the review procedure into a skill, runs `pr-review` before `git push` inside an instance, and adds a disk alert plus a one-instance image restore to the panel.
+The [review workflow](review.md) uses T3 delegation and the instance's existing providers.
+The author checks the verdict in T3. The stack no longer wraps Git or asks Copilot for every
+push. It also removes the separate review container, its dashboard, the GitHub comment watcher
+and their panel controls. Incoming GitHub review requests still use `pr-review-requested`.
 
-### Upgrade an existing host
+### Before pulling on an existing host
 
-1. Finish or cancel panel jobs. Stop the panel with `systemctl --user stop agents-panel`. Back up its state directory under the same account with owner-only permissions. The default is `~/.local/state/agents-panel`. Keep that copy for the rollback below.
-   With a reviewer on the host, also check the two AppArmor settings and the `bwrap-userns-restrict` profile now, as described under *Grok's sandbox* in [the reviewer guide](reviewer.md). Its new security options rely on them, and it refuses to start when a setting is 0 or missing. Set them as described there first, or leave the checkout where it is.
-2. In the clean deployment checkout, fast-forward `main` after this change is merged.
-3. Rebuild the shared image and recreate each instance so the new mounts and `PATH` are applied: `./agentctl <name> up -d --build` for the first, then `./agentctl <name> up -d` for the others. Running sessions stop. Logins and projects stay on their volumes. An instance that restarts before that recreate warns and still starts. Until then it does not get the review skill or the managed deny file, and the shortened rules file is already what a new session reads. A directory already at `~/.claude/skills/pr-review` (or the Codex or Antigravity path) stops that start until it is moved aside.
-   If `pr-review-requested` was copied into the home volume by hand, move the directories `~/.agents/skills/pr-review-requested` and `~/.claude/skills/pr-review-requested` aside before the recreate (a link there is replaced). A directory left there keeps the old copy in use, with a warning in the log.
-   Recreate the reviewer too, when no review runs: `./agentctl reviewer up -d`, then the three checks under *Grok's sandbox* in [the reviewer guide](reviewer.md) before sending it reviews.
-4. Start the panel. To change the disk alert, set `AGENTS_DISK_ALERT` in the service environment (default 90, `0` disables the push). Subscribed phones keep their existing VAPID key.
-5. From inside a test instance, push a feature branch and confirm `pr-review` runs before the push. On the phone, confirm **Przywróć obraz** stays disabled until a rollback tag exists.
+1. Schedule a maintenance window across **all** instances. Finish agent tasks and panel jobs,
+   then stop the panel with `systemctl --user stop agents-panel`. Keep the old deployment commit,
+   image and a private backup of the panel state (default `~/.local/state/agents-panel`).
+   Pulling changes the live `bin/`, `skills/` and `rules/` mounts before any container is recreated.
+2. Check any custom `RULES_DIR`, repository instructions and scheduled tasks for old review commands.
+   In checkouts where an operator separately installed the old pre-push hook, inspect
+   `pr-review hook status` with the old client. Use `pr-review hook uninstall` for that managed
+   hook only. Preserve project hooks. An existing hook that invokes the old client can still block Git.
+3. If this host runs the separate reviewer, let active reviews finish. From the **old checkout**,
+   run `./agentctl reviewer down` without `-v`. Keep the `reviewer-home` volume and ignored
+   `reviewer/reviewer.env` for rollback. The new checkout cannot manage the service.
+   Disable any external job that restarts it. No service is stopped by a Git update alone.
+4. Check for local directories at the new `t3-review` skill paths listed in
+   [instance management](instances.md#agent-rules). Move conflicting copies aside. Startup replaces
+   only the old stack-managed `pr-review` symlinks during migration. Keep the optional incoming
+   review skill linked to the stack if using its webhook.
+
+### Upgrade and verify
+
+1. Fast-forward the clean deployment checkout on `main` after merge. Update any custom shared rules
+   to match [the new instructions](../rules/AGENTS.md). Rebuild and recreate the first instance
+   with `./agentctl <name> up -d --build --force-recreate`, then recreate the others with
+   `./agentctl <name> up -d --force-recreate`. Projects and logins stay on their volumes.
+2. Start the panel with `systemctl --user start agents-panel` and reload open tabs. Confirm the
+   panel lists only T3 instances. Queued jobs for the retired service are cancelled, and their
+   previous notification links still resolve. Check the disk alert and saved-image restore controls.
+3. In a fresh session check `command -v git` and `review-context --help`. The stock image resolves
+   Git to `/usr/bin/git`. Ask T3 to review a committed test branch without pushing. Verify that
+   a separate child reports the correct head and target and that the parent reports the verdict.
+4. Retire access reserved for the old service, including its SSH forced commands, firewall exceptions,
+   dashboard exposure and dedicated permissions. Keep restrictions on instance metadata. Preserve
+   unrelated accounts and project configuration. Nothing in this release edits logins or Git settings.
 
 ### Rollback
 
-The panel button restores one container image and leaves the checkout and `agents:latest` alone. To return the panel service itself, restore the previous deployment commit and state backup as in the 2026-12-14 notes below.
+Stop the panel and finish agent work. Restore the previous deployment commit, image, panel state
+and custom rules. Recreate the instances to relink the previous skill. Restore any retired access
+and managed review hooks required by the old deployment, then recreate the reviewer against its
+retained volume if it was in use. Restart the old panel. Restoring an image alone leaves the new
+bind mounts in place.
 
 ## v2026.12.14 · Panel operations
 

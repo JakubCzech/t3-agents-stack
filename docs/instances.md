@@ -70,9 +70,9 @@ A real file already at one of the linked paths in an instance's home volume is k
 
 `start-agents` also links `~/.agents/skills/synced` to `~/.claude/skills/synced`: the skills Claude Code syncs
 from claude.ai, for the tools that read `~/.agents/skills` (Codex, Copilot CLI, Grok). A failed skills link
-produces a warning and T3 starts. The repository skill `skills/pr-review` is mounted read-only at
-`/etc/agents-skills` and linked to `~/.claude/skills/pr-review`, `~/.agents/skills/pr-review` and
-`~/.gemini/antigravity-cli/skills/pr-review`. A missing skill file or a directory already at one of those
+produces a warning and T3 starts. The repository skill `skills/t3-review` is mounted read-only at
+`/etc/agents-skills` and linked to `~/.claude/skills/t3-review`, `~/.agents/skills/t3-review` and
+`~/.gemini/antigravity-cli/skills/t3-review`. A missing skill file or a directory already at one of those
 paths stops T3. Antigravity's loader for that path is the one named in this guide; it has not been executed here.
 
 `skills/pr-review-requested`, for reviews other people request from the user, is linked to
@@ -87,17 +87,14 @@ writable file. The managed file denies reads of `.env`, `.env.*` and `secrets/**
 not stop a script that opens the file, and Codex, Copilot, Grok and `agy` do not read it. An instance
 that has not been recreated yet does not have the skills mount or this managed file. It warns about the
 skill and still starts T3; recreate it to pick both up. The shared rules file itself updates on the
-next read after `git pull`, before that recreate. A mount that exists without `skills/pr-review/SKILL.md`
+next read after `git pull`, before that recreate. A mount that exists without `skills/t3-review/SKILL.md`
 stops startup.
 
-`/usr/local/lib/agents` is first on `PATH`, including for `./agentctl <name> exec`, so `bin/git` is ahead of
-`/usr/bin/git`. Pushing the current branch runs `pr-review` and continues
-only when that command exits 0 and its report ends with `VERDICT: APPROVE`. A push with no branch, a delete,
-a tag, or `main`/`master` is refused. Other git commands are unchanged, and `core.hooksPath` is not set.
-This is not a sandbox: `/usr/bin/git push` skips the wrapper, and so does a `pr-review` earlier on `PATH`.
-During a review-server outage, an operator can allow one push of the current branch by writing one line,
-`origin my-branch`, to `~/.config/agents/push-once` inside that instance. The file is removed when the push
-starts. Do not put that path in an agent prompt.
+The read-only `bin/` mount exposes `review-context` on `PATH` for agent sessions and
+`./agentctl <name> exec`. Agents follow [the T3 review procedure](review.md). Git uses its normal
+executable and project hooks. If the deployment previously ran the standalone reviewer, follow
+the [upgrade steps](release-notes.md) before pulling changes on the host.
+
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
 Check what the agents load: `./agentctl <name> exec grok inspect` lists Grok's rule files.
@@ -106,16 +103,12 @@ Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. The T3 0.1.14 
 
 ### Commit authorship
 
-Install the version of [pr-review](https://github.com/JakubCzech/pr-review/blob/main/docs/review.md)
-that supports `record-author` on the [review server](reviewer.md) first, then in each agent instance.
-Check with `./agentctl <name> exec pr-review record-author --help` before updating the shared rules.
-Restart the GitHub watcher after updating it if you use comment-triggered reviews.
-
 The shared rules tell agents to omit AI signatures and retain human co-authors. After a successful
-commit the agent runs, for example, `pr-review record-author claude`. Each family gets a private
-marker for the full commit ID under the common Git directory. SSH reviews send the matching markers
-to the reviewer, where trusted clients can contribute to judge selection. A regular push carries
-only the Git history. A fresh clone or a rewritten commit needs its own markers.
+commit the agent runs, for example, `review-context record-author claude`. Each family gets a private
+directory under `<git-common-dir>/agents-review/authors/<full-sha>/`. Linked worktrees share these
+markers. A regular push carries only the Git history. A fresh clone or a rewritten commit needs its
+own markers. The helper also reads existing markers under `<git-common-dir>/pr-review/authors/`
+when preparing a review. It does not need the old client.
 
 - [Claude Code](https://code.claude.com/docs/en/settings-reference#attribution) gets an empty commit
   attribution and no session link from managed settings. Pull request text keeps its own setting.

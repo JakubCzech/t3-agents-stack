@@ -29,9 +29,10 @@ Before bumping, skim the release notes:
 - Copilot CLI: https://github.com/github/copilot-cli/releases (`@github/copilot` on npm)
 - Antigravity CLI: `agy changelog` in a running instance, or https://antigravity.google/docs/cli
 
-When an agent CLI version changes, open `rules/AGENTS.md` and the `SKILL.md` files under `skills/`. Delete a model id,
-flag or subcommand the new CLI no longer accepts. The id to re-check is `claude -p --model claude-opus-5-5`.
-After a T3 bump, confirm `panel/activity.py` still matches the projection tables it reads.
+When an agent CLI version changes, check the shared rules and both review skills for stale model IDs,
+flags and commands. After a T3 bump, verify [review delegation](docs/review.md) and confirm
+`panel/activity.py` still matches the projection tables it reads. For deployments with the standalone
+reviewer, follow the [migration steps](docs/release-notes.md) before updating the checkout.
 
 Toolchain (bump less often; versions and SHA-256 sums are build args in `compose.yml`):
 ```sh

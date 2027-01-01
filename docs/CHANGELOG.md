@@ -2,20 +2,18 @@
 
 ## Unreleased
 
-- Keep agent authorship out of new commit messages and record it privately for judge selection.
-  [Upgrade the review server and clients first](instances.md#commit-authorship).
-- Let the reviewer answer `/pr-review` comments on GitHub: `run-reviewer` keeps pr-review's watcher running while
-  `~/.config/pr-review/github.json` in the reviewer's home enables it. Without that file nothing changes.
-- Review a diff of up to 400000 bytes on a `/pr-review` comment, where pr-review alone stops at 300000.
-  `GITHUB_REVIEW_MAX_DIFF_BYTES` in `reviewer/reviewer.env` sets another limit. Reviews before a push keep theirs.
+- Move pre-push review to a fresh T3 child thread. The agent checks the verdict. Git runs normally
+  with the project's hooks. Request Copilot only on demand or when the repository requires it.
+- Replace the remote review client with `review-context` for local history scanning, commit IDs
+  and private authorship markers. Keep agent signatures out of commit messages.
+- Retire the separate review container, its installer, dashboard, comment watcher and panel controls.
+  [Migrate an existing deployment before updating](release-notes.md).
 - Show service and update problems at the top of the panel. Add active task search, filters,
   elapsed time since submission and 24-hour and 7-day resource charts.
 - Pin T3 0.1.18, Claude Code 2.1.358, Codex 0.180.0, Grok 1.0.116, Copilot CLI 1.0.129,
   Antigravity CLI 1.6.4, uv 0.13.15, yq 4.55.1 and AWS CLI 2.44.0.
-- Move the pull-request procedure into `skills/pr-review` and keep the push gate in `rules/AGENTS.md`.
 - Add the `pr-review-requested` skill: a multi-model review of a pull request that waits for the user's review,
   by hand or from a T3 webhook task. It drafts comments and posts nothing.
-- Run `pr-review` before `git push` of the current branch inside an agents container.
 - Add `AGENTS.md` for this repository, a browser check for visible UI changes, and Claude managed
   deny rules for `.env` files.
 - Send one Web Push when VPS disk usage crosses `AGENTS_DISK_ALERT`, and let the panel recreate
