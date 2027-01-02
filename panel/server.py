@@ -26,6 +26,7 @@ from jobs import Busy, Jobs
 import stack
 import push
 import telemetry
+import usage
 import versions
 
 
@@ -262,6 +263,15 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {**panel.status, "jobs": jobs, "versions": panel.versions,
                              "history": history, "diskHistory": disk_history, "window": telemetry.window(now, period),
                              "pushKey": panel.notifier.public if panel.notifier else None})
+        elif re.fullmatch(r"/api/usage/[a-z0-9][a-z0-9-]*", self.path):
+            try:
+                data = usage.read(self.path.rsplit("/", 1)[1])
+            except KeyError:
+                self.reply(404)
+            except (stack.OperationError, OSError):
+                self.reply(503, {"error": "Dane o użyciu modeli są chwilowo niedostępne."})
+            else:
+                self.reply(200, data)
         elif re.fullmatch(r"/api/jobs/[a-f0-9]{32}", self.path):
             try:
                 job = self.server.panel.jobs.get(self.path.rsplit("/", 1)[1])

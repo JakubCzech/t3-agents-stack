@@ -107,6 +107,23 @@ recent active tasks per instance. The result count refers to the downloaded task
 selected instances. The filters survive automatic refreshes. **Wyczyść** clears them.
 Elapsed time is measured from the request and includes time spent in the queue or waiting.
 
+### Model usage
+
+Select **Użycie modeli** on a running instance for the current UTC day and the preceding
+six days. The panel groups tokens and estimated API costs by provider and model, largest
+token counts first. Input includes cache writes and reads. The separate cache read figure is
+already included in input. Reasoning tokens are already included in output.
+
+The figures come from that instance's `t3 usage cost` command. They may include CLI activity
+outside T3 threads. They cannot establish a subscription bill or the cost of one report.
+Missing sources and rates are marked as partial. An unpriced record hides the affected
+model's cost and the overall cost. Available prices for other models stay visible.
+
+The panel reads on demand and shares successful readings for up to five minutes within the
+same UTC day. It limits concurrent scans to two. The response excludes paths, account details,
+messages and raw CLI output. A failed scan leaves the regular Docker readings and idle checks
+independent. If the installed CLI lacks the expected usage format, the view reports an error.
+
 ## Updates
 
 Select **Update** (`Aktualizuj`), check the target in the confirmation dialog, and select **Queue update** (`Zleć aktualizację`).

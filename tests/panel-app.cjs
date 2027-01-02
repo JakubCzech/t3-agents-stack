@@ -67,6 +67,33 @@ test("after a lost update response retry sends the same job id", async () => {
   assert.deepEqual(submissions[0], submissions[1]);
 });
 
+test("usage totals count the cache once and never price an unknown model at zero", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  const rows = [{input: 10, cached: 4, output: 5, cost: 0.25}, {input: 20, cached: 10, output: 5, cost: 0}];
+  assert.equal(context.usageTotals(rows).tokens, 40);
+  assert.equal(context.usageTotals(rows).cost, 0.25);
+  rows[1].cost = null;
+  assert.equal(context.usageTotals(rows).cost, null);
+});
+
+test("a late usage response cannot replace another instance's results", async () => {
+  let release;
+  const {context, element} = load(async path => {
+    if (path === "/api/status") return {ok: false, json: async () => ({})};
+    if (path === "/api/usage/first") await new Promise(resolve => { release = resolve; });
+    return {ok: true, json: async () => path};
+  });
+  const drawn = [];
+  context.drawUsage = data => drawn.push(data);
+  element("usage-results").replaceChildren = () => {};
+  const first = context.openUsage("first");
+  element("usage-close").click();
+  await context.openUsage("second");
+  release();
+  await first;
+  assert.deepEqual(drawn, ["/api/usage/second"]);
+});
+
 test("rollback submits the saved-image mode", async () => {
   const submissions = [];
   const app = load(async (url, options) => {

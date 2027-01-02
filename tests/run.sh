@@ -14,5 +14,6 @@ python3 tests/harmony-reports.py
 python3 tests/agentctl.py
 python3 tests/seccomp.py
 python3 tests/panel.py
+python3 tests/panel-usage.py
 python3 tests/panel-operations.py
 node --test tests/panel-worker.cjs tests/panel-app.cjs

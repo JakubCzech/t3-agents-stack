@@ -69,6 +69,15 @@
       <section><h2>Ostatnie aktualizacje</h2><div id="linked-job"></div><div id="jobs" class="rows" aria-live="polite"></div></section>
     </aside></div>
   </main>
+  <dialog id="usage" aria-labelledby="usage-title"><div>
+    <div class="row-head">
+      <div><h2 id="usage-title">Użycie modeli</h2><p id="usage-instance" class="meta"></p></div>
+      <button id="usage-close" type="button" autofocus>Zamknij</button>
+    </div>
+    <p id="usage-status" class="meta" role="status"></p>
+    <div id="usage-results"></div>
+    <p class="meta">Kwoty to szacunki według stawek API. T3 może też uwzględniać użycie narzędzi CLI poza wątkami.</p>
+  </div></dialog>
   <dialog id="confirm"><div>
     <h2 id="dialog-title">Zlecić aktualizację?</h2>
     <p id="detail"></p>

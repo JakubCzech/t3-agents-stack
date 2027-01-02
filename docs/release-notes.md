@@ -11,6 +11,8 @@ Incoming GitHub review requests still use `pr-review-requested`.
 The optional [Harmony reports skill](harmony-reports.md) brings three Control Tower workflows
 into T3. Restart the instance to discover it. The upgrade creates no scheduled tasks, moves no
 historical data and leaves the existing Control Tower jobs running.
+On a running T3 0.1.18 instance, open **Użycie modeli** to verify the seven-day
+[usage summary](panel.md#model-usage) after the panel restart.
 
 ### Before pulling on an existing host
 

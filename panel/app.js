@@ -84,6 +84,11 @@ function card(instance, busy, versions) {
     reading("Zadania", instance.activity?.total));
   const controls = node("div", undefined, "controls");
   controls.append(updateButton(instance, busy), rollbackButton(instance, busy));
+  if (instance.state === "running") {
+    const usage = node("button", "Użycie modeli");
+    usage.addEventListener("click", () => openUsage(instance.target));
+    controls.append(usage);
+  }
   item.append(header, readings, versionInfo(instance.target, versions), controls);
   return item;
 }
@@ -264,9 +269,9 @@ function jobRow(job) {
 }
 
 // Include the response body in the deadline. A lost VPN connection can leave its headers readable.
-async function panelRequest(path, options) {
+async function panelRequest(path, options, timeout = 12000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(path, {...options, signal: controller.signal});
     if (!response.ok) {
@@ -276,6 +281,72 @@ async function panelRequest(path, options) {
     if (options.method !== "POST") return await response.json();
   } finally { clearTimeout(timer); }
 }
+
+const count = new Intl.NumberFormat("pl-PL").format;
+const dollars = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "USD", maximumFractionDigits: 4}).format;
+const modelCost = cost => cost === null ? "Brak wyceny" : dollars(cost);
+
+function usageTotals(models) {
+  const tokens = models.reduce((sum, m) => sum + m.input + m.output, 0);
+  const cost = models.length && models.every(m => m.cost !== null)
+    ? models.reduce((sum, m) => sum + m.cost, 0) : null;
+  return {tokens, cost};
+}
+
+function drawUsage(data) {
+  const {tokens, cost} = usageTotals(data.models);
+  const results = byId("usage-results");
+  byId("usage-status").textContent = data.since + " – " + data.until + " UTC";
+  if (data.partial) {
+    const missing = data.unpriced ? " Wpisy bez wyceny: " + count(data.unpriced) + "." : "";
+    results.append(node("p", "Dane częściowe. Niektóre źródła lub ceny są niedostępne." + missing, "notice"));
+  }
+  if (!data.models.length) {
+    results.append(empty("Brak danych o modelach z tego okresu."));
+    return;
+  }
+  const metrics = node("div", undefined, "metrics");
+  for (const [label, value] of [["Tokeny", count(tokens)], ["Wycena API", modelCost(cost)]]) {
+    const cell = node("div");
+    cell.append(node("span", label), node("strong", value));
+    metrics.append(cell);
+  }
+  const rows = node("div", undefined, "rows");
+  for (const m of data.models.slice().sort((a, b) => (b.input + b.output) - (a.input + a.output))) {
+    const row = node("div", undefined, "row");
+    const header = node("div", undefined, "row-head");
+    header.append(node("strong", m.model), node("span", modelCost(m.cost), "badge"));
+    const share = node("meter");
+    share.max = tokens || 1;
+    share.value = m.input + m.output;
+    share.setAttribute("aria-label", "Udział w zużyciu tokenów modelu " + m.model);
+    const numbers = node("div", undefined, "readings");
+    numbers.append(reading("Wejście", count(m.input)), reading("w tym z pamięci", count(m.cached)),
+      reading("Wyjście", count(m.output)));
+    row.append(header, node("p", m.provider + " · " + count(m.input + m.output) + " tokenów", "meta"), share, numbers);
+    rows.append(row);
+  }
+  results.append(metrics, rows);
+}
+
+let usageRequest = 0;
+async function openUsage(target) {
+  const requestId = ++usageRequest;
+  const dialog = byId("usage");
+  byId("usage-instance").textContent = target + " · 7 dni";
+  byId("usage-status").textContent = "Pobieranie danych z ostatnich 7 dni…";
+  byId("usage-results").replaceChildren();
+  dialog.showModal();
+  try {
+    const data = await panelRequest("/api/usage/" + encodeURIComponent(target), {cache: "no-store"}, 40000);
+    if (dialog.open && requestId === usageRequest) drawUsage(data);
+  } catch {
+    if (dialog.open && requestId === usageRequest) {
+      byId("usage-status").textContent = "Nie udało się odczytać danych z T3. Spróbuj ponownie za chwilę.";
+    }
+  }
+}
+byId("usage-close").addEventListener("click", () => byId("usage").close());
 
 async function refresh() {
   if (pending) return;

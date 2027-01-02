@@ -272,12 +272,22 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
                     self.assertIn(html.escape(name).encode(), body)
                     self.assertIn(b'href="/?signin"', body)
-                for url in ("/api/status", "/pr-review"):
+                for url in ("/api/status", "/api/usage/work", "/pr-review"):
                     self.assertEqual(send("GET", url)[0], 401)
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}
                 self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
                 self.assertEqual(send("GET", "/pr-review", **headers)[0], 404)
+                self.assertEqual(send("GET", "/api/usage/reviewer", **headers)[0], 404)
+                with patch.object(server.usage, "read", return_value={"models": []}) as reader:
+                    self.assertEqual(send("GET", "/api/usage/work?target=other", **headers)[0], 404)
+                    status, _, body = send("GET", "/api/usage/work", **headers)
+                    reader.assert_called_once_with("work")
+                    self.assertEqual((status, json.loads(body)), (200, {"models": []}))
+                    reader.side_effect = stack.OperationError("private path")
+                    status, _, body = send("GET", "/api/usage/work", **headers)
+                    self.assertEqual(status, 503)
+                    self.assertNotIn(b"private path", body)
                 page = send("GET", "/", **headers)[2].decode()
                 self.assertNotIn("pr-review", page)
                 self.assertIn(f'<title>{html.escape(name)} · Panel agentów</title>', page)
