@@ -80,6 +80,15 @@ class DemoResults(unittest.TestCase):
         self.assertEqual(rows["demo03"]["scenarios"]["2"], "unconfirmed")
         self.assertEqual(rows["demo02"]["scenarios"]["1"], "rerun_failed")
 
+    def test_interrupted_retry_keeps_the_original_failure_and_timings(self):
+        self.results.write_text(json.dumps(export(("gt", "2"))))
+        self.rerun.mkdir()
+        result = self.analyze()
+        self.assertEqual(result["status"], "fail")
+        self.assertIsNone(result["rerun"])
+        self.assertEqual(result["instances"]["gt"]["scenarios"]["2"], "unconfirmed")
+        self.assertEqual(result["instances"]["gt"]["timings"]["dashboard"], 1.2)
+
     def test_one_successful_retry_does_not_turn_the_run_green(self):
         self.results.write_text(json.dumps(export(("gt", "1"))))
         self.rerun.mkdir()
@@ -148,6 +157,14 @@ class DemoResults(unittest.TestCase):
         self.results.unlink()
         self.results.write_text(json.dumps(export()))
         self.rerun.symlink_to(other)
+        self.analyze(invalid=True)
+        self.rerun.unlink()
+        self.rerun.mkdir()
+        retry = self.rerun / "results.json"
+        retry.symlink_to(self.root / "missing")
+        self.analyze(invalid=True)
+        retry.unlink()
+        os.mkfifo(retry)
         self.analyze(invalid=True)
 
 

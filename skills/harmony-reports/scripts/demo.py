@@ -54,6 +54,9 @@ def load_run(path):
             return first, None
         try:
             return first, read_results(child)
+        except FileNotFoundError:
+            # The runner creates rerun/ before pytest writes its first results file.
+            return first, None
         finally:
             os.close(child)
     finally:
