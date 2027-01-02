@@ -89,10 +89,11 @@ links it automatically). Delegated reviewers never watch PRs. Never merge.
      `codex-review-state:v1` data. Require `code_review.status` to be `completed` and its
      `commit_sha` to match. Apply the same checks to `security_review` when enabled. Read the
      findings and inline threads. A reaction, a running summary or an old SHA is insufficient.
-   - **Grok** — find the repository's Grok review check for this SHA. Verify the reporting app
-     and the latest run. A different reviewer such as Cursor Bugbot does not establish a Grok
-     result. Read the completed run's conclusion, summary, annotations and related threads. Use
-     the host's read-only check details when T3 omits them. A skipped or cancelled run is insufficient.
+   - **Cursor Bugbot** — find the latest check run named `Cursor Bugbot` from the Cursor app
+     (`app.slug` is `cursor`). Require `head_sha` to match and `status` to be `completed`.
+     Use GitHub's read-only check details when T3 omits these fields. Read the conclusion,
+     summary, annotations and related threads even on success. A skipped or cancelled run
+     or a run without a review result is insufficient.
 3. Treat a review that has yet to appear after its trigger as pending. If either review or required
    CI is pending, handle existing feedback first, then call `watch_pull_request` for this PR
    with `until: "merged"` and end the turn. This keeps the thread

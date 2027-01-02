@@ -4,7 +4,7 @@
 
 - Move pre-push review to a fresh T3 child thread. The agent checks the verdict. Git runs normally
   with the project's hooks.
-- Have the thread that opens a PR wait for Codex and Grok on the current commit. Skip Copilot.
+- Have the thread that opens a PR wait for Codex and Cursor Bugbot on the current commit. Skip Copilot.
 - Replace the remote review client with `review-context` for local history scanning, commit IDs
   and private authorship markers. Keep agent signatures out of commit messages.
 - Retire the separate review container, its installer, dashboard, comment watcher and panel controls.

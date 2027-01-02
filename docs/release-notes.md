@@ -4,8 +4,8 @@
 
 The [review workflow](review.md) uses T3 delegation and the instance's existing providers.
 The author checks the verdict in T3. The stack no longer wraps Git. The thread that opens a PR
-waits for Codex and Grok on the latest commit and skips Copilot. The release removes the separate
-review container, its dashboard, the GitHub comment watcher and their panel controls.
+waits for Codex and Cursor Bugbot on the latest commit and skips Copilot. The release removes
+the separate review container, its dashboard, the GitHub comment watcher and their panel controls.
 Incoming GitHub review requests still use `pr-review-requested`.
 
 ### Before pulling on an existing host

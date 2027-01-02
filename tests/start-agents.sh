@@ -49,6 +49,14 @@ check "the shipped rules and skills start together in a fresh home" \
    grep -qx "name: t3-review" "$work/fresh-stack/.agents/skills/t3-review/SKILL.md" &&
    test -r "$work/fresh-stack/.agents/skills/pr-review-requested/SKILL.md"'
 
+check_pr_review_sources() {
+  local file
+  for file in "$work/fresh-stack/.codex/AGENTS.md" "$work/fresh-stack/.agents/skills/t3-review/SKILL.md"; do
+    grep -Fq "Codex Review Summary" "$file" && grep -Fq "Cursor Bugbot" "$file" || return 1
+  done
+}
+check "the installed PR rules and skill name both GitHub review sources" check_pr_review_sources
+
 # A local bare remote exercises the same command an agent gets, with no review service or verdict.
 native_push() (
   export PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null

@@ -45,8 +45,9 @@ starts with a draft and checks the reviewed commit and draft CI before marking i
 If the user requests a draft only, the thread leaves it in draft and reports any reviews that
 require a ready PR.
 
-The thread reads the Codex summary in the PR conversation, including edits, and the Grok check
-in the checks list. Both must cover the latest commit. A push invalidates the previous results.
+The thread reads the `Codex Review Summary` comment in the PR conversation, including edits,
+and the latest `Cursor Bugbot` check from the Cursor app. Both must cover the latest commit.
+A push invalidates the previous results.
 T3 watches the PR for updates even after required CI passes. A missing provider or an unavailable
 watch leaves the review incomplete. The stack does not install GitHub apps or change repository
 settings. GitHub may still trigger Copilot independently. The agent neither requests nor waits

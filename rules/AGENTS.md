@@ -65,10 +65,10 @@ They are mounted read-only from the stack repository: change them there, not her
 # Pull requests
 
 - Open new pull requests as drafts. Follow `t3-review` for the transition to ready. Never merge.
-- Every T3 thread that opens a PR must wait for the Codex review comment and the Grok review
-  check on the current head, in addition to required CI. Use `watch_pull_request` while waiting.
-  Recheck both reviews after every push. Report missing results as blockers. Do not request or
-  wait for Copilot.
+- Every T3 thread that opens a PR must wait for the `Codex Review Summary` comment and the
+  `Cursor Bugbot` check on the current head, in addition to required CI. Use `watch_pull_request`
+  while waiting. Recheck both reviews after every push. Report missing results as blockers.
+  Do not request or wait for Copilot.
 
 # Safety
 
