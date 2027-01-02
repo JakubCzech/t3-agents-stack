@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add Harmony fleet reviews, demo result analysis and multi-model operational audits to T3.
+  Keep alert flags and report history in the instance's project volume.
 - Move pre-push review to a fresh T3 child thread. The agent checks the verdict. Git runs normally
   with the project's hooks.
 - Have the thread that opens a PR wait for Codex and Cursor Bugbot on the current commit. Skip Copilot.

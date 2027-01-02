@@ -4,6 +4,7 @@
 | --- | --- |
 | Create an instance, pair a device, configure provider logins or shared rules | [T3 instances](instances.md) |
 | Review a branch in a separate T3 thread | [Review workflow](review.md) |
+| Review Harmony fleet health, demo results and deployment consistency | [Harmony reports](harmony-reports.md) |
 | Install the host service and iPhone app | [Operations panel](panel.md) |
 | Schedule an update, read metrics and diagnose failures | [Panel operations](panel.md#waiting-for-t3-tasks) |
 | Configure notifications for an installed PWA | [Web Push](panel.md#update-notifications) |

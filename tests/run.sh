@@ -9,6 +9,8 @@ shellcheck agentctl bin/start-agents tests/*.sh
 tests/start-agents.sh
 tests/review-snapshot.sh
 python3 tests/review-context.py
+python3 tests/harmony-demo.py
+python3 tests/harmony-reports.py
 python3 tests/agentctl.py
 python3 tests/seccomp.py
 python3 tests/panel.py

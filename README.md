@@ -56,6 +56,11 @@ covers the agent's own changes. [pr-review-requested](skills/pr-review-requested
 incoming review requests separately. Work on this repository also reads [AGENTS.md](AGENTS.md).
 See [instance management](docs/instances.md#agent-rules) for mounts, overrides and Claude settings.
 
+## Harmony reports
+
+Use `$harmony-reports` in T3 for a read-only fleet review, analysis of demo results or an
+independent multi-model audit of demo and dev deployments. [Inputs, history and migration](docs/harmony-reports.md)
+
 ## Private package index
 
 [Configure private package sources](package-index/README.md).

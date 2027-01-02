@@ -57,6 +57,19 @@ check_pr_review_sources() {
 }
 check "the installed PR rules and skill name both GitHub review sources" check_pr_review_sources
 
+check_report_skill() {
+  local dir
+  for dir in .claude .agents .gemini/antigravity-cli; do
+    test "$work/fresh-stack/$dir/skills/harmony-reports/SKILL.md" -ef "$here/skills/harmony-reports/SKILL.md" || return 1
+  done
+}
+check "the Harmony reports skill is available in all three skill directories" check_report_skill
+check "an existing personal reports skill is preserved" \
+  'mkdir -p "$work/personal/.agents/skills/harmony-reports" &&
+   echo mine >"$work/personal/.agents/skills/harmony-reports/SKILL.md" &&
+   HOME=$work/personal AGENTS_RULES=$here/rules/AGENTS.md AGENTS_SKILLS=$here/skills "$script" true &&
+   grep -qx mine "$work/personal/.agents/skills/harmony-reports/SKILL.md"'
+
 # A local bare remote exercises the same command an agent gets, with no review service or verdict.
 native_push() (
   export PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null

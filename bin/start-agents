@@ -10,6 +10,7 @@
 #   ~/.gemini/antigravity-cli/skills/t3-review  -> /etc/agents-skills/t3-review
 #   ~/.claude/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
 #   ~/.agents/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
+#   ~/.{claude,agents,gemini/antigravity-cli}/skills/harmony-reports -> /etc/agents-skills/harmony-reports
 #   ~/.agents/skills/synced                     -> ~/.claude/skills/synced
 # Claude deny rules are not linked here. Compose mounts them at /etc/claude-code/managed-settings.json,
 # which Claude Code reads without taking the place of ~/.claude/settings.json.
@@ -79,6 +80,10 @@ else
     # Retire only the exact link an earlier start-agents created. Keep personal skills.
     if [[ -L $dir/pr-review && $(readlink "$dir/pr-review") == "$skills/pr-review" ]]; then
       rm -- "$dir/pr-review" || exit 1
+    fi
+    # Optional. Leave a personal copy in place and never start a job at container startup.
+    if [[ -r $skills/harmony-reports/SKILL.md && ! -e $dir/harmony-reports && ! -L $dir/harmony-reports ]]; then
+      ln -s "$skills/harmony-reports" "$dir/harmony-reports" || warn "could not link harmony-reports in $dir"
     fi
   done
   # Reviews requested from the user are optional.

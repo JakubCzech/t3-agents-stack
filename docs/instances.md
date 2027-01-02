@@ -81,6 +81,10 @@ linked, T3 starts with a warning. The skill can run without a person when a T3 w
 `review_requested` event. Use [task-prompt.txt](../skills/pr-review-requested/task-prompt.txt) as the text of that
 task. The webhook endpoint and the T3 task itself are not set up by this repository.
 
+When present, the optional [Harmony reports skill](harmony-reports.md) is linked into the same
+three skill directories as `t3-review`. Startup leaves existing personal entries untouched.
+The installed copy is available at `/etc/agents-skills/harmony-reports/SKILL.md`.
+
 `claude/managed-settings.json` is mounted read-only at `/etc/claude-code/managed-settings.json`.
 Claude Code reads that managed file in addition to `~/.claude/settings.json`, which stays a normal
 writable file. The managed file denies reads of `.env`, `.env.*` and `secrets/**`. A `Read` deny does

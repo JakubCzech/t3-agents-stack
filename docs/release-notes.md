@@ -8,6 +8,10 @@ waits for Codex and Cursor Bugbot on the latest commit and skips Copilot. The re
 the separate review container, its dashboard, the GitHub comment watcher and their panel controls.
 Incoming GitHub review requests still use `pr-review-requested`.
 
+The optional [Harmony reports skill](harmony-reports.md) brings three Control Tower workflows
+into T3. Restart the instance to discover it. The upgrade creates no scheduled tasks, moves no
+historical data and leaves the existing Control Tower jobs running.
+
 ### Before pulling on an existing host
 
 1. Schedule a maintenance window across **all** instances. Finish agent tasks and panel jobs,
