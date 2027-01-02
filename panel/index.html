@@ -74,9 +74,14 @@
       <div><h2 id="usage-title">Użycie modeli</h2><p id="usage-instance" class="meta"></p></div>
       <button id="usage-close" type="button" autofocus>Zamknij</button>
     </div>
+    <div class="ranges" role="group" aria-label="Rodzaj statystyk">
+      <button id="usage-cost" type="button" aria-pressed="true">Tokeny i koszty</button>
+      <button id="usage-runs" type="button" aria-pressed="false">Praca w T3</button>
+    </div>
     <p id="usage-status" class="meta" role="status"></p>
     <div id="usage-results"></div>
-    <p class="meta">Kwoty to szacunki według stawek API. T3 może też uwzględniać użycie narzędzi CLI poza wątkami.</p>
+    <p id="usage-cost-note" class="meta">Kwoty to szacunki według stawek API. T3 może też uwzględniać użycie narzędzi CLI poza wątkami.</p>
+    <p id="usage-runs-note" class="meta" hidden>Czas od startu do zakończenia obejmuje oczekiwanie. Równoległe przebiegi sumują się. T3 może usuwać starsze kroki narzędzi.</p>
   </div></dialog>
   <dialog id="confirm"><div>
     <h2 id="dialog-title">Zlecić aktualizację?</h2>

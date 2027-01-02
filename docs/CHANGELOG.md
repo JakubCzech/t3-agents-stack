@@ -3,7 +3,8 @@
 ## Unreleased
 
 - Show seven UTC days of token counts and estimated API costs by provider and model in the
-  instance panel. Mark incomplete data and leave unpriced amounts unknown.
+  instance panel. Mark incomplete data and leave unpriced amounts unknown. Show finished T3
+  runs, elapsed time, retained tool steps and subagent counts in a separate view.
 - Add Harmony fleet reviews, demo result analysis and multi-model operational audits to T3.
   Keep alert flags and report history in the instance's project volume.
 - Move pre-push review to a fresh T3 child thread. The agent checks the verdict. Git runs normally

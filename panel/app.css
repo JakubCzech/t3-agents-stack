@@ -55,6 +55,7 @@ dialog::backdrop { background: #030805bd }
 dialog p { color: #d3ded5 }
 #usage { width: min(585px, 94vw); overflow-wrap: anywhere }
 #usage h2 { margin: 0 }
+#usage .ranges { margin-top: 16px }
 #usage .meta { margin-top: 10px }
 #usage #usage-instance { margin-top: 0 }
 #usage .rows, #usage .metrics { margin: 16px 0 }

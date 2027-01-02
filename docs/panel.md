@@ -110,7 +110,9 @@ Elapsed time is measured from the request and includes time spent in the queue o
 ### Model usage
 
 Select **Użycie modeli** on a running instance for the current UTC day and the preceding
-six days. The panel groups tokens and estimated API costs by provider and model, largest
+six days. Each view loads on demand and works independently.
+
+**Tokeny i koszty** groups tokens and estimated API costs by provider and model, largest
 token counts first. Input includes cache writes and reads. The separate cache read figure is
 already included in input. Reasoning tokens are already included in output.
 
@@ -119,10 +121,21 @@ outside T3 threads. They cannot establish a subscription bill or the cost of one
 Missing sources and rates are marked as partial. An unpriced record hides the affected
 model's cost and the overall cost. Available prices for other models stay visible.
 
+**Praca w T3** groups finished runs by the provider instance and model selected for the run.
+It reads T3 0.1.18 metadata inside the container with a read-only SQLite connection.
+
+- The completion day determines which runs count. Failed and interrupted runs count, as do
+  cancellations after start. Deleted threads, rolled-back runs and queued work are excluded.
+- Elapsed time spans start to finish, including waits after start. Concurrent runs add up
+  independently. A missing or invalid duration leaves the affected model and overall time unknown.
+- Tool steps count retained command, file change, file search, web search and dynamic tool items.
+  These include attempts that did not succeed. T3 may prune older steps, especially for subagents.
+  Subagent counts come from separate records associated with each parent run.
+
 The panel reads on demand and shares successful readings for up to five minutes within the
 same UTC day. It limits concurrent scans to two. The response excludes paths, account details,
 messages and raw CLI output. A failed scan leaves the regular Docker readings and idle checks
-independent. If the installed CLI lacks the expected usage format, the view reports an error.
+independent. If the CLI format or T3 schema is incompatible, the affected view reports an error.
 
 ## Updates
 

@@ -31,8 +31,9 @@ for the VPN firewall, CLI logins and per-instance settings.
 ## VPN operations panel
 
 From your phone, check alerts, search active tasks and view up to seven days of
-instance CPU, RAM and VPS disk usage. Open [model usage](docs/panel.md#model-usage) for tokens
-and estimated API costs per instance. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
+instance CPU, RAM and VPS disk usage. Open [model usage](docs/panel.md#model-usage) for tokens,
+estimated API costs, elapsed time, tool steps and subagent counts by model. Compare the deployed
+build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
 or restore one instance from its saved image. The iPhone app can send a notification when a job
 finishes or when VPS disk usage crosses its threshold.
 

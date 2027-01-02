@@ -9,6 +9,7 @@ function load(fetch) {
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       addEventListener(event, callback) { this[event] = callback; },
+      setAttribute(key, value) { this[key] = value; },
       showModal() { this.open = true; }, close() { this.open = false; },
     });
     return elements.get(id);
@@ -92,6 +93,34 @@ test("a late usage response cannot replace another instance's results", async ()
   release();
   await first;
   assert.deepEqual(drawn, ["/api/usage/second"]);
+});
+
+test("the T3 run view ignores a late cost response and keeps its own scope note", async () => {
+  let release;
+  const {context, element} = load(async path => {
+    if (path === "/api/status") return {ok: false, json: async () => ({})};
+    if (path === "/api/usage/work") await new Promise(resolve => { release = resolve; });
+    return {ok: true, json: async () => path};
+  });
+  const drawn = [];
+  context.drawUsage = (path, runs) => drawn.push([path, runs]);
+  element("usage-results").replaceChildren = () => {};
+  const first = context.openUsage("work");
+  await element("usage-runs").click();
+  release();
+  await first;
+  assert.deepEqual(drawn, [["/api/usage/work/runs", true]]);
+  assert.equal(element("usage-runs")["aria-pressed"], "true");
+  assert.equal(element("usage-cost-note").hidden, true);
+  assert.equal(element("usage-runs-note").hidden, false);
+});
+
+test("run duration distinguishes unknown, zero and long overlapping workloads", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  assert.equal(context.runDuration(null), "Brak danych");
+  assert.equal(context.runDuration(0), "0 s");
+  assert.equal(context.runDuration(79), "1 min 19 s");
+  assert.equal(context.runDuration(90060), "25 godz. 1 min");
 });
 
 test("rollback submits the saved-image mode", async () => {

@@ -272,7 +272,7 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
                     self.assertIn(html.escape(name).encode(), body)
                     self.assertIn(b'href="/?signin"', body)
-                for url in ("/api/status", "/api/usage/work", "/pr-review"):
+                for url in ("/api/status", "/api/usage/work", "/api/usage/work/runs", "/pr-review"):
                     self.assertEqual(send("GET", url)[0], 401)
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}
@@ -282,8 +282,11 @@ class PanelTests(unittest.TestCase):
                 with patch.object(server.usage, "read", return_value={"models": []}) as reader:
                     self.assertEqual(send("GET", "/api/usage/work?target=other", **headers)[0], 404)
                     status, _, body = send("GET", "/api/usage/work", **headers)
-                    reader.assert_called_once_with("work")
+                    reader.assert_called_once_with("work", runs=False)
                     self.assertEqual((status, json.loads(body)), (200, {"models": []}))
+                    self.assertEqual(send("GET", "/api/usage/work/runs", **headers)[0], 200)
+                    reader.assert_called_with("work", runs=True)
+                    self.assertEqual(send("GET", "/api/usage/work/runs/other", **headers)[0], 404)
                     reader.side_effect = stack.OperationError("private path")
                     status, _, body = send("GET", "/api/usage/work", **headers)
                     self.assertEqual(status, 503)

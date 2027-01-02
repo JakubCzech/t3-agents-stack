@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Exercise the on-demand usage reader with synthetic T3 output only."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import sqlite3
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -12,6 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "panel"))
 import stack
 import usage
+import run_usage
 
 
 def bucket(**values):
@@ -57,6 +61,71 @@ class Usage(unittest.TestCase):
                                                    output=8, records=2, cost=0.25),
                                               dict(provider="codex", model="gpt-6", input=36, cached=10,
                                                    output=16, records=4, cost=0.5)]))
+
+    def test_runs_have_an_independent_cache_and_reject_unexpected_fields(self):
+        costs = usage.read("a")
+        row = dict(provider="codex", model="gpt-6", runs=1, seconds=23, tools=4, subagents=1)
+        for sample in ([dict(row, title="private")], [dict(row, tools=True)], [dict(row, runs=0)],
+                       [dict(row, seconds=-1)], [dict(row, model="<script>")], [row] * 129, {}):
+            self.command.return_value = json.dumps(sample)
+            with self.assertRaises(stack.OperationError):
+                usage.read("a", runs=True)
+        self.command.return_value = json.dumps([row])
+        runs = usage.read("a", runs=True)
+        self.assertEqual(runs, dict(since="2026-12-27", until="2027-01-02", models=[row]))
+        self.command.assert_called_with("docker", "exec", "agents-a", "/usr/local/bin/python3", "-I", "-c",
+                                        usage.RUN_USAGE, "2026-12-27", "2027-01-02", timeout=15, limit=65536)
+        self.command.reset_mock()
+        self.assertEqual(usage.read("a"), costs)
+        self.assertEqual(usage.read("a", runs=True), runs)
+        self.command.assert_not_called()
+
+    def test_run_metadata_uses_completion_day_and_counts_steps_once(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "statev2.sqlite"
+            with closing(sqlite3.connect(path)) as db, db:
+                # Deliberately omit titles, messages and tool payloads from this projection.
+                db.executescript("""
+                    CREATE TABLE orchestration_v2_projection_threads (thread_id, deleted_at);
+                    CREATE TABLE orchestration_v2_projection_runs
+                        (run_id, thread_id, provider, status, completed_at, payload_json);
+                    CREATE TABLE orchestration_v2_projection_turn_items
+                        (thread_id, run_id, type, inline_work_output);
+                    CREATE TABLE orchestration_v2_projection_subagents (thread_id, run_id);
+                    INSERT INTO orchestration_v2_projection_threads VALUES (1, NULL), (2, 'deleted');
+                    INSERT INTO orchestration_v2_projection_subagents VALUES (1,1),(1,1),(2,5);
+                    INSERT INTO orchestration_v2_projection_turn_items VALUES
+                        (1,1,'file_search',0), (1,1,'web_search',0), (1,1,'dynamic_tool',1),
+                        (1,1,'command_execution',0), (1,1,'file_change',0), (1,1,'subagent',0),
+                        (1,1,'assistant_message',0), (1,2,'dynamic_tool',0), (2,5,'dynamic_tool',0);
+                """)
+
+                def add(rid, status, start, end, model="one", thread=1):
+                    meta = dict(startedAt=start, modelSelection={"model": model}, extra="private")
+                    db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,?,?,?,?)",
+                               (rid, thread, "codex", status, end, json.dumps(meta)))
+
+                start = "2027-01-02T23:59:40.000Z"
+                end = "2027-01-02T23:59:59.000Z"
+                add(1, "completed", "2026-12-26T23:59:58Z", "2026-12-27T00:00:00Z")
+                add(2, "failed", start, end)
+                add(3, "interrupted", start, end, model="two")
+                add(4, "running", start, None)
+                add(5, "completed", start, end, thread=2)
+                add(6, "cancelled", None, end)
+                add(7, "completed", start, "2027-01-03T00:00:00Z")
+                add(8, "rolled_back", start, end)
+                add(9, "completed", None, end, model=None)
+                add(10, "completed", "2026-12-26T23:58:00Z", "2026-12-26T23:59:59Z")
+            rows = run_usage.run_usage(path, "2026-12-27", "2027-01-02")
+            self.assertEqual(rows, [
+                dict(provider="codex", model="one", runs=2, seconds=21, tools=6, subagents=2),
+                dict(provider="codex", model="two", runs=1, seconds=19, tools=0, subagents=0),
+                dict(provider="codex", model=None, runs=1, seconds=None, tools=0, subagents=0)])
+            self.assertEqual(run_usage.run_usage(path, "2027-01-04", "2027-01-10"), [])
+            with self.assertRaises(sqlite3.OperationalError):
+                run_usage.run_usage(path.parent / "absent", "2027-01-04", "2027-01-10")
+            self.assertFalse((path.parent / "absent").exists())
 
     def test_unpriced_is_unknown_even_with_other_priced_rows(self):
         self.command.return_value = report(bucket(unpricedRecords=1), bucket(), unpricedRecords=1)

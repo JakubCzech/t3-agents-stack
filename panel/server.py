@@ -263,9 +263,9 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(200, {**panel.status, "jobs": jobs, "versions": panel.versions,
                              "history": history, "diskHistory": disk_history, "window": telemetry.window(now, period),
                              "pushKey": panel.notifier.public if panel.notifier else None})
-        elif re.fullmatch(r"/api/usage/[a-z0-9][a-z0-9-]*", self.path):
+        elif match := re.fullmatch(r"/api/usage/([a-z0-9][a-z0-9-]*)(/runs)?", self.path):
             try:
-                data = usage.read(self.path.rsplit("/", 1)[1])
+                data = usage.read(match[1], runs=bool(match[2]))
             except KeyError:
                 self.reply(404)
             except (stack.OperationError, OSError):

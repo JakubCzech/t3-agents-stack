@@ -293,8 +293,42 @@ function usageTotals(models) {
   return {tokens, cost};
 }
 
-function drawUsage(data) {
-  const {tokens, cost} = usageTotals(data.models);
+function usageMetrics(pairs) {
+  const metrics = node("div", undefined, "metrics");
+  for (const [label, value] of pairs) {
+    const cell = node("div");
+    cell.append(node("span", label), node("strong", value));
+    metrics.append(cell);
+  }
+  return metrics;
+}
+
+function runDuration(seconds) {
+  if (seconds === null) return "Brak danych";
+  if (seconds < 60) return seconds + " s";
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? minutes + " min " + seconds % 60 + " s"
+    : count(Math.floor(minutes / 60)) + " godz. " + minutes % 60 + " min";
+}
+
+function drawRuns(models, results) {
+  const total = models.reduce((sum, m) => sum + m.runs, 0);
+  const seconds = models.some(m => m.seconds === null) ? null : models.reduce((sum, m) => sum + m.seconds, 0);
+  const rows = node("div", undefined, "rows");
+  for (const m of models) {
+    const row = node("div", undefined, "row");
+    const header = node("div", undefined, "row-head");
+    header.append(node("strong", m.model ?? "Nieznany model"), node("span", runDuration(m.seconds), "badge"));
+    const numbers = node("div", undefined, "readings");
+    numbers.append(reading("Przebiegi", count(m.runs)), reading("Kroki narzędzi", count(m.tools)),
+      reading("Subagenci", count(m.subagents)));
+    row.append(header, node("p", m.provider, "meta"), numbers);
+    rows.append(row);
+  }
+  results.append(usageMetrics([["Zakończone przebiegi", count(total)], ["Łączny czas", runDuration(seconds)]]), rows);
+}
+
+function drawUsage(data, runs) {
   const results = byId("usage-results");
   byId("usage-status").textContent = data.since + " – " + data.until + " UTC";
   if (data.partial) {
@@ -302,15 +336,12 @@ function drawUsage(data) {
     results.append(node("p", "Dane częściowe. Niektóre źródła lub ceny są niedostępne." + missing, "notice"));
   }
   if (!data.models.length) {
-    results.append(empty("Brak danych o modelach z tego okresu."));
+    results.append(empty(runs ? "Brak zakończonych przebiegów w tym okresie." : "Brak danych o modelach z tego okresu."));
     return;
   }
-  const metrics = node("div", undefined, "metrics");
-  for (const [label, value] of [["Tokeny", count(tokens)], ["Wycena API", modelCost(cost)]]) {
-    const cell = node("div");
-    cell.append(node("span", label), node("strong", value));
-    metrics.append(cell);
-  }
+  if (runs) return drawRuns(data.models, results);
+  const {tokens, cost} = usageTotals(data.models);
+  const metrics = usageMetrics([["Tokeny", count(tokens)], ["Wycena API", modelCost(cost)]]);
   const rows = node("div", undefined, "rows");
   for (const m of data.models.slice().sort((a, b) => (b.input + b.output) - (a.input + a.output))) {
     const row = node("div", undefined, "row");
@@ -330,22 +361,35 @@ function drawUsage(data) {
 }
 
 let usageRequest = 0;
-async function openUsage(target) {
+let usageTarget;
+function openUsage(target) {
+  usageTarget = target;
+  byId("usage-instance").textContent = target + " · 7 dni";
+  byId("usage").showModal();
+  return loadUsage(false);
+}
+
+async function loadUsage(runs) {
   const requestId = ++usageRequest;
   const dialog = byId("usage");
-  byId("usage-instance").textContent = target + " · 7 dni";
+  byId("usage-cost").setAttribute("aria-pressed", String(!runs));
+  byId("usage-runs").setAttribute("aria-pressed", String(runs));
+  byId("usage-cost-note").hidden = runs;
+  byId("usage-runs-note").hidden = !runs;
   byId("usage-status").textContent = "Pobieranie danych z ostatnich 7 dni…";
   byId("usage-results").replaceChildren();
-  dialog.showModal();
   try {
-    const data = await panelRequest("/api/usage/" + encodeURIComponent(target), {cache: "no-store"}, 40000);
-    if (dialog.open && requestId === usageRequest) drawUsage(data);
+    const path = "/api/usage/" + encodeURIComponent(usageTarget) + (runs ? "/runs" : "");
+    const data = await panelRequest(path, {cache: "no-store"}, 40000);
+    if (dialog.open && requestId === usageRequest) drawUsage(data, runs);
   } catch {
     if (dialog.open && requestId === usageRequest) {
       byId("usage-status").textContent = "Nie udało się odczytać danych z T3. Spróbuj ponownie za chwilę.";
     }
   }
 }
+byId("usage-cost").addEventListener("click", () => loadUsage(false));
+byId("usage-runs").addEventListener("click", () => loadUsage(true));
 byId("usage-close").addEventListener("click", () => byId("usage").close());
 
 async function refresh() {
