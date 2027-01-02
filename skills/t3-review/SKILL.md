@@ -19,8 +19,9 @@ A request for a review alone does not authorize publishing changes.
    branch). Verify its repository, including for forks. Fetch that exact branch into its tracking
    ref. For example, for `origin/main` run
    `git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main`.
-3. Run `review-context prepare origin/main` with the actual tracking ref. It reads committed history
-   locally. Keep the JSON with `branch`, `head`, `base`, `base_sha`, `merge_base` and `authors`.
+3. Run `/usr/local/lib/agents/review-context prepare origin/main` with the actual tracking ref.
+   Use the full path even in a login shell. Keep the JSON with `branch`, `head`, `base`, `base_sha`,
+   `merge_base` and `authors`.
    A failed scan, missing base, incomplete history or failed check stops the process. Report a suspected
    secret by commit ID only. Never include a matching line in a prompt, report or chat.
 
@@ -64,7 +65,8 @@ Use VERDICT: REQUEST_CHANGES instead if a blocking problem remains or you cannot
   the evidence and objection to a fresh reviewer for re-evaluation. Report any unresolved dispute.
   Never turn a rejection into an approval yourself.
 - Before pushing, verify the PR still targets the same branch and repository. Repeat the fetch and
-  `review-context prepare`. If the snapshot differs, repeat the review for the new snapshot.
+  `/usr/local/lib/agents/review-context prepare <remote>/<branch>`. If the snapshot differs,
+  repeat the review for the new snapshot.
   Push only the reviewed feature branch to its matching remote branch. Avoid implicit refspecs,
   tag following or recursive submodule pushes. Preserve the project's Git hooks.
 - Report the reviewer and model, reviewed commit, verdict, tests and deferred suggestions in Polish.

@@ -37,11 +37,11 @@ They are mounted read-only from the stack repository: change them there, not her
 - Small, focused commits with imperative messages; reference the ticket if one exists.
 - Omit AI `Co-Authored-By` trailers, generated-by lines and agent session links from commit messages.
   Preserve human co-authors and other trailers.
-- After each successful commit, run `review-context record-author <family>` in the same checkout for each
-  contributing family (`claude`, `codex`, `grok`, `copilot` or `antigravity`). Record rewritten commits under
-  their new SHAs with `review-context record-author <family> <sha>`. When the underlying model is known,
-  record its family as well as the client (e.g. `copilot` and `claude`). Never guess. Resolve recording errors
-  before review. Leave human commits alone.
+- After each successful commit, run `/usr/local/lib/agents/review-context record-author <family>` in the
+  same checkout for each contributing family (`claude`, `codex`, `grok`, `copilot` or `antigravity`).
+  For rewritten commits use `/usr/local/lib/agents/review-context record-author <family> <sha>` with
+  the new SHA. When the underlying model is known, record its family as well as the client (e.g.
+  `copilot` and `claude`). Never guess. Resolve recording errors before review. Leave human commits alone.
 - Run the repository's lint and tests before pushing. If they fail, report the failure and stop the push.
 - Never skip git hooks: no `--no-verify` (or `-n` on commit), no `-c core.hooksPath=...`, no `SKIP=` for
   pre-commit. A hook that fails is a finding to fix or to report, not to bypass.

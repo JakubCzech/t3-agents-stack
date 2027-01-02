@@ -2,12 +2,14 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 
-TOOL = Path(__file__).resolve().parents[1] / "bin/review-context"
+STACK = Path(__file__).resolve().parents[1]
+TOOL = STACK / "bin/review-context"
 BASE = "refs/remotes/origin/main"
 
 
@@ -44,6 +46,33 @@ class ReviewContext(unittest.TestCase):
             return result.stderr
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
+
+    def test_login_shell_can_run_the_shipped_review_commands_after_path_reset(self):
+        head = self.commit("change")
+        # Model the read-only Compose mount and the image's link without requiring Docker.
+        local = self.root / "usr/local"
+        (local / "lib").mkdir(parents=True)
+        (local / "lib/agents").symlink_to(TOOL.parent)
+        (local / "bin").mkdir()
+        link = re.search(r"^RUN ln -s (\S+) /usr/local/bin/review-context$",
+                         (STACK / "Dockerfile").read_text(), re.MULTILINE)
+        self.assertIsNotNone(link)
+        (local / "bin/review-context").symlink_to(link[1])
+        for path, action in (("rules/AGENTS.md", "record-author"), ("skills/t3-review/SKILL.md", "prepare")):
+            commands = re.findall(r"`([^`\s]*review-context) " + action + r"\b", (STACK / path).read_text())
+            self.assertEqual(set(commands), {"/usr/local/lib/agents/review-context"}, path)
+        result = subprocess.run(["bash", "-lc", """
+            set -eu
+            export PATH="$1/bin:/usr/bin:/bin"
+            review-context --help >/dev/null
+            export PATH=/usr/bin:/bin
+            "$1/lib/agents/review-context" record-author codex
+            "$1/lib/agents/review-context" prepare origin/main
+        """, "login-test", str(local)], cwd=self.repo, env=self.env, text=True, capture_output=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = json.loads(result.stdout)
+        self.assertEqual(snapshot["head"], head)
+        self.assertEqual(snapshot["authors"], ["codex"])
 
     def test_pins_tips_and_reads_only_markers_in_range_across_worktrees(self):
         self.invoke("record-author", "grok")

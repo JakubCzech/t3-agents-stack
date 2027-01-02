@@ -35,8 +35,9 @@ and their panel controls. Incoming GitHub review requests still use `pr-review-r
 2. Start the panel with `systemctl --user start agents-panel` and reload open tabs. Confirm the
    panel lists only T3 instances. Queued jobs for the retired service are cancelled, and their
    previous notification links still resolve. Check the disk alert and saved-image restore controls.
-3. In a fresh session check `command -v git` and `review-context --help`. The stock image resolves
-   Git to `/usr/bin/git`. Ask T3 to review a committed test branch without pushing. Verify that
+3. In a fresh session run `bash -lc 'command -v git && review-context --help'` and
+   `/usr/local/lib/agents/review-context --help`. The stock image resolves Git to `/usr/bin/git`.
+   Ask T3 to review a committed test branch without pushing. Verify that
    a separate child reports the correct head and target and that the parent reports the verdict.
 4. Retire access reserved for the old service, including its SSH forced commands, firewall exceptions,
    dashboard exposure and dedicated permissions. Keep restrictions on instance metadata. Preserve

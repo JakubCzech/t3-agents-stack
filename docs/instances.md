@@ -90,10 +90,11 @@ skill and still starts T3; recreate it to pick both up. The shared rules file it
 next read after `git pull`, before that recreate. A mount that exists without `skills/t3-review/SKILL.md`
 stops startup.
 
-The read-only `bin/` mount exposes `review-context` on `PATH` for agent sessions and
-`./agentctl <name> exec`. Agents follow [the T3 review procedure](review.md). Git uses its normal
-executable and project hooks. If the deployment previously ran the standalone reviewer, follow
-the [upgrade steps](release-notes.md) before pulling changes on the host.
+The read-only `bin/` mount supplies `/usr/local/lib/agents/review-context`. The image also links
+it into `/usr/local/bin` because login shells can reset the Compose `PATH`. Agents use the full
+mount path in [the T3 review procedure](review.md). Git uses its normal executable and project
+hooks. If the deployment previously ran the standalone reviewer, follow the
+[upgrade steps](release-notes.md) before pulling changes on the host.
 
 Changing the mounts of an existing instance (e.g. this layout replacing the old file mounts) takes one
 `./agentctl <name> up -d --force-recreate`; running agent sessions are interrupted.
@@ -104,9 +105,10 @@ Copilot CLI runs in a terminal: `./agentctl <name> exec copilot`. The T3 0.1.14 
 ### Commit authorship
 
 The shared rules tell agents to omit AI signatures and retain human co-authors. After a successful
-commit the agent runs, for example, `review-context record-author claude`. Each family gets a private
-directory under `<git-common-dir>/agents-review/authors/<full-sha>/`. Linked worktrees share these
-markers. A regular push carries only the Git history. A fresh clone or a rewritten commit needs its
+commit the agent runs, for example, `/usr/local/lib/agents/review-context record-author claude`.
+Each family gets a private directory under `<git-common-dir>/agents-review/authors/<full-sha>/`.
+Linked worktrees share these markers. A regular push carries only the Git history.
+A fresh clone or a rewritten commit needs its
 own markers. The helper also reads existing markers under `<git-common-dir>/pr-review/authors/`
 when preparing a review. It does not need the old client.
 

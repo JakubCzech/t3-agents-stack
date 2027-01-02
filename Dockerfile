@@ -101,6 +101,9 @@ RUN curl -fsSL -o /tmp/agy.tgz \
  && rm /tmp/agy.tgz /tmp/antigravity
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
 
+# Login shells reset PATH. Keep the helper on the live, read-only Compose mount.
+RUN ln -s ../lib/agents/review-context /usr/local/bin/review-context
+
 # Non-root user matching host user "dev" (uid 1001, gid 100)
 RUN useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash dev \
  && mkdir -p /home/dev/projects /home/dev/.ssh /home/dev/.claude /home/dev/.codex /home/dev/.gemini \

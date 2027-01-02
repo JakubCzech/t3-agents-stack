@@ -8,7 +8,7 @@ The [skill](../skills/t3-review/SKILL.md) contains the instructions for both thr
 
 1. The author commits the intended changes, records the contributing agent families and runs the
    project's checks. The author fetches the PR target or the repository's default branch.
-2. The author runs `review-context prepare <remote>/<branch>`. The helper identifies the
+2. The author runs `/usr/local/lib/agents/review-context prepare <remote>/<branch>`. The helper identifies the
    commit, target tip, merge base and contributing families. It scans added lines in the commit
    range, including changes later reverted. A suspected secret is reported by commit ID.
 3. The author delegates to a new T3 review thread, preferably on another model family. The
@@ -27,9 +27,9 @@ without T3 delegation can prepare changes, but the agent must finish the review 
 For a branch targeting `origin/main`, after an agent using Codex commits a change, the sequence is
 
 ```sh
-review-context record-author codex
+/usr/local/lib/agents/review-context record-author codex
 git fetch --no-tags origin refs/heads/main:refs/remotes/origin/main
-review-context prepare origin/main
+/usr/local/lib/agents/review-context prepare origin/main
 ```
 
 The helper uses Git and Python's standard library. Run it from the checkout. It writes no approval,
