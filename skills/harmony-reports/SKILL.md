@@ -39,4 +39,5 @@ alerts, change deployments or register a schedule as part of a report.
    If a newer report arrived, compare again before retrying once. Report any save failure.
 5. Tell the user the outcome, coverage gaps and the saved report path. For recent runs use
    `python3 -I /etc/agents-skills/harmony-reports/scripts/reports.py fleet history`.
-   An alert is a report flag. Publication or posting requires a separate user request.
+   List `unreadable` entries as gaps. Their alert state is unknown. An alert is a report flag.
+   Publication or posting requires a separate user request.

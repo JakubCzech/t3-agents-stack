@@ -18,7 +18,9 @@ python3 -I /etc/agents-skills/harmony-reports/scripts/reports.py fleet history
 ```
 
 By default the parent saves one file under `/home/dev/projects/.harmony-reports/<mode>/reports/`
-per run. UTC filenames sort chronologically. The first line is `<!-- alert: tak -->` or
+per run. UTC filenames sort chronologically. History marks damaged reports as `unreadable`.
+If the latest report is damaged, restore it before comparing or saving another run.
+The first line is `<!-- alert: tak -->` or
 `<!-- alert: nie -->`, as in Control Tower's AI reports. Reports stay on the projects volume
 until the operator removes them. Each file is limited to 256 KiB. Concurrent writers must
 compare against the latest saved report before publishing. Use one consistent scope per mode

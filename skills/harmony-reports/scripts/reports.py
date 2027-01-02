@@ -38,6 +38,13 @@ def read_report(directory, name):
         return parse(stream.read(LIMIT + 1))
 
 
+def history_entry(directory, name):
+    try:
+        return {"id": name, "alert": read_report(directory, name)["alert"]}
+    except (OSError, ValueError):
+        return {"id": name, "alert": None, "error": "unreadable"}
+
+
 def publish(directory, name, data):
     # Keep incomplete writes out of history and never replace an existing report.
     part = "." + secrets.token_hex(16)
@@ -76,11 +83,15 @@ def archive(root, kind, action, after=None, data=None):
             names = heapq.nlargest(30, (e.name for e in entries if REPORT.fullmatch(e.name)))
         previous = names[0] if names else "none"
         if action == "history":
-            return [{"id": name, "alert": read_report(directory, name)["alert"]} for name in names]
-        if action == "latest":
-            return {"id": previous, **(read_report(directory, previous) if names else {})}
-        if action != "save" or after != previous:
+            return [history_entry(directory, name) for name in names]
+        if action == "save" and after != previous:
             raise ValueError("read the latest report and compare again before saving")
+        # A broken baseline cannot establish which changes are new, even if its ID is known.
+        baseline = read_report(directory, previous) if names else {}
+        if action == "latest":
+            return {"id": previous, **baseline}
+        if action != "save":
+            raise ValueError("unknown archive command")
         report = parse(data)
         name = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ.md")
         if names and name <= previous:

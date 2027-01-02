@@ -56,6 +56,18 @@ class Archive(unittest.TestCase):
                 reports.archive(self.root, "fleet", "save", first["id"], data)
         self.assertEqual(reports.archive(self.root, "fleet", "latest")["id"], first["id"])
 
+    def test_an_unreadable_report_is_visible_but_cannot_be_a_baseline(self):
+        first = reports.archive(self.root, "fleet", "save", "none", ALERT)
+        last = reports.archive(self.root, "fleet", "save", first["id"], OK)
+        Path(last["path"]).write_bytes(b"invalid")
+        self.assertEqual(reports.archive(self.root, "fleet", "history"),
+                         [dict(id=last["id"], alert=None, error="unreadable"),
+                          dict(id=first["id"], alert=True)])
+        with self.assertRaises(ValueError):
+            reports.archive(self.root, "fleet", "latest")
+        with self.assertRaises(ValueError):
+            reports.archive(self.root, "fleet", "save", last["id"], ALERT)
+
     def test_rejects_public_directories_links_and_special_files(self):
         self.root.mkdir()
         self.root.chmod(0o755)
