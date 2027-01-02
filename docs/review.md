@@ -38,12 +38,27 @@ token shapes and private key headers. It cannot detect every secret. Merge commi
 with their first parent, so a line inherited from another branch can also trigger a warning. See
 [commit authorship](instances.md#commit-authorship) for marker storage and migration.
 
+## After opening a pull request
+
+The T3 thread that opens a PR follows it through required CI and two automated reviews. It
+starts with a draft and checks the reviewed commit and draft CI before marking it ready.
+If the user requests a draft only, the thread leaves it in draft and reports any reviews that
+require a ready PR.
+
+The thread reads the Codex summary in the PR conversation, including edits, and the Grok check
+in the checks list. Both must cover the latest commit. A push invalidates the previous results.
+T3 watches the PR for updates even after required CI passes. A missing provider or an unavailable
+watch leaves the review incomplete. The stack does not install GitHub apps or change repository
+settings. GitHub may still trigger Copilot independently. The agent neither requests nor waits
+for it. The [skill](../skills/t3-review/SKILL.md#follow-your-pull-request) describes the checks
+and how to handle findings. T3 reacts to PR events. An optional check that appears only after
+required CI finishes may need a manual recheck if no event wakes the thread.
+
 ## Trust and review history
 
 This is an agent instruction. A person using Git directly can push without any T3 verdict, subject
 to the project's own hooks and server permissions. Keep repository CI and branch protection in
-place for checks that must apply to all clients. Use GitHub Copilot only on explicit request or
-where required by the repository.
+place for checks that must apply to all clients.
 
 Find the review discussion in T3. There is no separate dashboard, approval cache, audit export,
 SSH review server or automatic reply to `/pr-review` comments. The reviewer shares the workspace

@@ -64,8 +64,11 @@ They are mounted read-only from the stack repository: change them there, not her
 
 # Pull requests
 
-- Open new pull requests as drafts. Request Copilot only if the user asks or the repository requires it.
-- Follow `t3-review` for the checks before marking a draft ready. Never merge pull requests.
+- Open new pull requests as drafts. Follow `t3-review` for the transition to ready. Never merge.
+- Every T3 thread that opens a PR must wait for the Codex review comment and the Grok review
+  check on the current head, in addition to required CI. Use `watch_pull_request` while waiting.
+  Recheck both reviews after every push. Report missing results as blockers. Do not request or
+  wait for Copilot.
 
 # Safety
 

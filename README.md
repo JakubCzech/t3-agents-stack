@@ -43,7 +43,8 @@ and [Web Push instructions](docs/panel.md#update-notifications).
 
 Before pushing, the agent runs the project's checks and asks a fresh T3 child thread to review
 the committed branch. The verdict stays in T3. The stack leaves Git and project hooks
-unchanged. Agents request Copilot only when the user asks or the repository requires it.
+unchanged. The thread that opens a pull request waits for the Codex comment and Grok check
+on the latest commit. It skips Copilot.
 
 Read the [review workflow](docs/review.md) and the [upgrade steps](docs/release-notes.md)
 before updating a host that used the standalone reviewer.
