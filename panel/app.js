@@ -36,10 +36,8 @@ function newRequest(target) {
 function openUpdate(target) {
   request = newRequest(target);
   byId("dialog-title").textContent = "Aktualizacja · " + target;
-  byId("detail").textContent = target === "reviewer"
-    ? "Przywrócenie kontenera z konfiguracji hosta i instalacja najnowszego pr-review mogą przerwać trwające recenzje."
-    : "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
-  byId("idle-option").hidden = target === "reviewer";
+  byId("detail").textContent = "Panel pobierze zatwierdzoną wersję z main, zbuduje obraz i odtworzy tę instancję. Jej aktywne sesje mogą zostać przerwane.";
+  byId("idle-option").hidden = false;
   byId("idle-mode").checked = byId("idle-mode").disabled = false;
   byId("submit").textContent = "Zleć aktualizację";
   byId("feedback").textContent = "";
@@ -86,6 +84,11 @@ function card(instance, busy, versions) {
     reading("Zadania", instance.activity?.total));
   const controls = node("div", undefined, "controls");
   controls.append(updateButton(instance, busy), rollbackButton(instance, busy));
+  if (instance.state === "running") {
+    const usage = node("button", "Użycie modeli");
+    usage.addEventListener("click", () => openUsage(instance.target));
+    controls.append(usage);
+  }
   item.append(header, readings, versionInfo(instance.target, versions), controls);
   return item;
 }
@@ -94,16 +97,14 @@ function attentionItems(data) {
   const items = [];
   if (!data.issue) {
     for (const i of data.instances) {
-      const review = i.target === "reviewer";
-      const target = review ? "pr-review" : i.target;
-      const link = review ? "review" : "instance-" + i.target;
+      const link = "instance-" + i.target;
       if (i.state !== "running") {
-        items.push([link, target, states[i.state] || i.state]);
+        items.push([link, i.target, states[i.state] || i.state]);
       } else {
         const missing = [];
         if (!i.stats) missing.push("CPU i RAM");
-        if (!review && !i.activity) missing.push("zadania");
-        if (missing.length) items.push([link, target, "Brak danych · " + missing.join(", ")]);
+        if (!i.activity) missing.push("zadania");
+        if (missing.length) items.push([link, i.target, "Brak danych · " + missing.join(", ")]);
       }
     }
   }
@@ -119,8 +120,7 @@ function attentionItems(data) {
     seen.add(job.target);
     if (job.state === "success") continue;
     const action = job.mode === "rollback" ? "Przywracanie obrazu" : "Aktualizacja";
-    items.push(["job-" + job.id, job.target === "reviewer" ? "pr-review" : job.target,
-      action + " · " + phases[job.state]]);
+    items.push(["job-" + job.id, job.target, action + " · " + phases[job.state]]);
   }
   return items;
 }
@@ -159,7 +159,7 @@ function drawTasks() {
   let available = 0;
   taskTimes = [];
   for (const i of taskData.instances) {
-    if (i.target === "reviewer" || i.state !== "running" || (target && i.target !== target)) continue;
+    if (i.state !== "running" || (target && i.target !== target)) continue;
     if (!i.activity) {
       notices.push(empty(i.target + " · Dane o zadaniach są niedostępne."));
       continue;
@@ -201,7 +201,7 @@ function renderTasks(data) {
     for (const [value, label] of Object.entries(taskStates)) byId("task-state").append(new Option(label, value));
   }
   const select = byId("task-target");
-  const targets = data.instances.filter(i => i.target !== "reviewer").map(i => i.target);
+  const targets = data.instances.map(i => i.target);
   if (select.length !== targets.length + 1 || targets.some((name, i) => select.options[i + 1].value !== name)) {
     const previous = select.value;
     select.replaceChildren(new Option("Wszystkie instancje", ""), ...targets.map(name => new Option(name, name)));
@@ -212,7 +212,8 @@ function renderTasks(data) {
 }
 
 function render(data) {
-  // A tab can outlive a rollback to the hourly API.
+  // A tab can outlive a rollback to a server that lists the legacy service or only supports hourly data.
+  data.instances = data.instances.filter(i => i.target !== "reviewer");
   const hourlyOnly = !data.window;
   byId("range-24h").disabled = byId("range-7d").disabled = hourlyOnly;
   if (hourlyOnly) {
@@ -231,26 +232,15 @@ function render(data) {
   renderAttention(data);
   renderTasks(data);
   signature = key;
-  const agents = data.instances.filter(i => i.target !== "reviewer");
+  const agents = data.instances;
   const online = agents.filter(i => i.state === "running");
   const unknown = online.some(i => !i.activity);
   const busy = Boolean(data.issue) || data.jobs.some(j => ["queued", "running"].includes(j.state));
-  const review = data.instances.find(i => i.target === "reviewer");
   const total = online.reduce((n, i) => n + (i.activity?.total || 0), 0);
   byId("online").textContent = data.sampled ? online.length + " / " + agents.length : "—";
   byId("active").textContent = !data.sampled || (unknown && !total) ? "—" : total + (unknown ? "+" : "");
-  byId("review-state").textContent = review ? (states[review.state] || review.state) : "—";
   byId("instances").replaceChildren(...(agents.length ? agents.map(i => card(i, busy, data.versions))
     : [empty(data.sampled ? "Brak skonfigurowanych instancji T3." : "Oczekiwanie na dane z hosta.")]));
-  const controls = node("div", undefined, "controls");
-  if (review?.state === "running") {
-    const link = node("a", "Otwórz pr-review ↗", "action primary");
-    link.href = "/pr-review"; link.target = "_blank"; link.rel = "noopener noreferrer";
-    controls.append(link);
-  }
-  if (review) controls.append(updateButton(review, busy));
-  else controls.append(node("span", data.sampled ? "Usługa nie jest skonfigurowana." : "Oczekiwanie na dane.", "meta"));
-  byId("review-tools").replaceChildren(controls);
   renderMetrics(data);
   renderDisk(data);
   byId("jobs").replaceChildren(...(data.jobs.length ? data.jobs.map(jobRow) : [empty("Brak zleconych aktualizacji.")]));
@@ -262,7 +252,7 @@ function jobRow(job) {
   row.id = "job-" + job.id;
   const head = node("div", undefined, "row-head");
   const kind = {success: "good", failed: "bad", interrupted: "bad"}[job.state] || "warn";
-  const title = job.mode === "rollback" ? job.target + " · obraz" : (job.target === "reviewer" ? "pr-review" : job.target);
+  const title = job.mode === "rollback" ? job.target + " · obraz" : job.target;
   head.append(node("strong", title), badge(job.mode === "idle" && job.state === "queued" ? "Czeka na bezczynność" : phases[job.state], kind));
   row.append(head, node("p", new Date(job.created * 1000).toLocaleString("pl-PL") +
     (job.stage ? " · " + job.stage : ""), "meta"));
@@ -279,9 +269,9 @@ function jobRow(job) {
 }
 
 // Include the response body in the deadline. A lost VPN connection can leave its headers readable.
-async function panelRequest(path, options) {
+async function panelRequest(path, options, timeout = 12000) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), timeout);
   try {
     const response = await fetch(path, {...options, signal: controller.signal});
     if (!response.ok) {
@@ -291,6 +281,116 @@ async function panelRequest(path, options) {
     if (options.method !== "POST") return await response.json();
   } finally { clearTimeout(timer); }
 }
+
+const count = new Intl.NumberFormat("pl-PL").format;
+const dollars = new Intl.NumberFormat("pl-PL", {style: "currency", currency: "USD", maximumFractionDigits: 4}).format;
+const modelCost = cost => cost === null ? "Brak wyceny" : dollars(cost);
+
+function usageTotals(models) {
+  const tokens = models.reduce((sum, m) => sum + m.input + m.output, 0);
+  const cost = models.length && models.every(m => m.cost !== null)
+    ? models.reduce((sum, m) => sum + m.cost, 0) : null;
+  return {tokens, cost};
+}
+
+function usageMetrics(pairs) {
+  const metrics = node("div", undefined, "metrics");
+  for (const [label, value] of pairs) {
+    const cell = node("div");
+    cell.append(node("span", label), node("strong", value));
+    metrics.append(cell);
+  }
+  return metrics;
+}
+
+function runDuration(seconds) {
+  if (seconds === null) return "Brak danych";
+  if (seconds < 60) return seconds + " s";
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? minutes + " min " + seconds % 60 + " s"
+    : count(Math.floor(minutes / 60)) + " godz. " + minutes % 60 + " min";
+}
+
+function drawRuns(models, results) {
+  const total = models.reduce((sum, m) => sum + m.runs, 0);
+  const seconds = models.some(m => m.seconds === null) ? null : models.reduce((sum, m) => sum + m.seconds, 0);
+  const rows = node("div", undefined, "rows");
+  for (const m of models) {
+    const row = node("div", undefined, "row");
+    const header = node("div", undefined, "row-head");
+    header.append(node("strong", m.model ?? "Nieznany model"), node("span", runDuration(m.seconds), "badge"));
+    const numbers = node("div", undefined, "readings");
+    numbers.append(reading("Przebiegi", count(m.runs)), reading("Kroki narzędzi", count(m.tools)),
+      reading("Subagenci", count(m.subagents)));
+    row.append(header, node("p", m.provider, "meta"), numbers);
+    rows.append(row);
+  }
+  results.append(usageMetrics([["Zakończone przebiegi", count(total)], ["Łączny czas", runDuration(seconds)]]), rows);
+}
+
+function drawUsage(data, runs) {
+  const results = byId("usage-results");
+  byId("usage-status").textContent = data.since + " – " + data.until + " UTC";
+  if (data.partial) {
+    const missing = data.unpriced ? " Wpisy bez wyceny: " + count(data.unpriced) + "." : "";
+    results.append(node("p", "Dane częściowe. Niektóre źródła lub ceny są niedostępne." + missing, "notice"));
+  }
+  if (!data.models.length) {
+    results.append(empty(runs ? "Brak zakończonych przebiegów w tym okresie." : "Brak danych o modelach z tego okresu."));
+    return;
+  }
+  if (runs) return drawRuns(data.models, results);
+  const {tokens, cost} = usageTotals(data.models);
+  const metrics = usageMetrics([["Tokeny", count(tokens)], ["Wycena API", modelCost(cost)]]);
+  const rows = node("div", undefined, "rows");
+  for (const m of data.models.slice().sort((a, b) => (b.input + b.output) - (a.input + a.output))) {
+    const row = node("div", undefined, "row");
+    const header = node("div", undefined, "row-head");
+    header.append(node("strong", m.model), node("span", modelCost(m.cost), "badge"));
+    const share = node("meter");
+    share.max = tokens || 1;
+    share.value = m.input + m.output;
+    share.setAttribute("aria-label", "Udział w zużyciu tokenów modelu " + m.model);
+    const numbers = node("div", undefined, "readings");
+    numbers.append(reading("Wejście", count(m.input)), reading("w tym z pamięci", count(m.cached)),
+      reading("Wyjście", count(m.output)));
+    row.append(header, node("p", m.provider + " · " + count(m.input + m.output) + " tokenów", "meta"), share, numbers);
+    rows.append(row);
+  }
+  results.append(metrics, rows);
+}
+
+let usageRequest = 0;
+let usageTarget;
+function openUsage(target) {
+  usageTarget = target;
+  byId("usage-instance").textContent = target + " · 7 dni";
+  byId("usage").showModal();
+  return loadUsage(false);
+}
+
+async function loadUsage(runs) {
+  const requestId = ++usageRequest;
+  const dialog = byId("usage");
+  byId("usage-cost").setAttribute("aria-pressed", String(!runs));
+  byId("usage-runs").setAttribute("aria-pressed", String(runs));
+  byId("usage-cost-note").hidden = runs;
+  byId("usage-runs-note").hidden = !runs;
+  byId("usage-status").textContent = "Pobieranie danych z ostatnich 7 dni…";
+  byId("usage-results").replaceChildren();
+  try {
+    const path = "/api/usage/" + encodeURIComponent(usageTarget) + (runs ? "/runs" : "");
+    const data = await panelRequest(path, {cache: "no-store"}, 40000);
+    if (dialog.open && requestId === usageRequest) drawUsage(data, runs);
+  } catch {
+    if (dialog.open && requestId === usageRequest) {
+      byId("usage-status").textContent = "Nie udało się odczytać danych z T3. Spróbuj ponownie za chwilę.";
+    }
+  }
+}
+byId("usage-cost").addEventListener("click", () => loadUsage(false));
+byId("usage-runs").addEventListener("click", () => loadUsage(true));
+byId("usage-close").addEventListener("click", () => byId("usage").close());
 
 async function refresh() {
   if (pending) return;

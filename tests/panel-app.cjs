@@ -9,6 +9,7 @@ function load(fetch) {
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       addEventListener(event, callback) { this[event] = callback; },
+      setAttribute(key, value) { this[key] = value; },
       showModal() { this.open = true; }, close() { this.open = false; },
     });
     return elements.get(id);
@@ -67,6 +68,61 @@ test("after a lost update response retry sends the same job id", async () => {
   assert.deepEqual(submissions[0], submissions[1]);
 });
 
+test("usage totals count the cache once and never price an unknown model at zero", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  const rows = [{input: 10, cached: 4, output: 5, cost: 0.25}, {input: 20, cached: 10, output: 5, cost: 0}];
+  assert.equal(context.usageTotals(rows).tokens, 40);
+  assert.equal(context.usageTotals(rows).cost, 0.25);
+  rows[1].cost = null;
+  assert.equal(context.usageTotals(rows).cost, null);
+});
+
+test("a late usage response cannot replace another instance's results", async () => {
+  let release;
+  const {context, element} = load(async path => {
+    if (path === "/api/status") return {ok: false, json: async () => ({})};
+    if (path === "/api/usage/first") await new Promise(resolve => { release = resolve; });
+    return {ok: true, json: async () => path};
+  });
+  const drawn = [];
+  context.drawUsage = data => drawn.push(data);
+  element("usage-results").replaceChildren = () => {};
+  const first = context.openUsage("first");
+  element("usage-close").click();
+  await context.openUsage("second");
+  release();
+  await first;
+  assert.deepEqual(drawn, ["/api/usage/second"]);
+});
+
+test("the T3 run view ignores a late cost response and keeps its own scope note", async () => {
+  let release;
+  const {context, element} = load(async path => {
+    if (path === "/api/status") return {ok: false, json: async () => ({})};
+    if (path === "/api/usage/work") await new Promise(resolve => { release = resolve; });
+    return {ok: true, json: async () => path};
+  });
+  const drawn = [];
+  context.drawUsage = (path, runs) => drawn.push([path, runs]);
+  element("usage-results").replaceChildren = () => {};
+  const first = context.openUsage("work");
+  await element("usage-runs").click();
+  release();
+  await first;
+  assert.deepEqual(drawn, [["/api/usage/work/runs", true]]);
+  assert.equal(element("usage-runs")["aria-pressed"], "true");
+  assert.equal(element("usage-cost-note").hidden, true);
+  assert.equal(element("usage-runs-note").hidden, false);
+});
+
+test("run duration distinguishes unknown, zero and long overlapping workloads", () => {
+  const {context} = load(async () => ({ok: false, json: async () => ({})}));
+  assert.equal(context.runDuration(null), "Brak danych");
+  assert.equal(context.runDuration(0), "0 s");
+  assert.equal(context.runDuration(79), "1 min 19 s");
+  assert.equal(context.runDuration(90060), "25 godz. 1 min");
+});
+
 test("rollback submits the saved-image mode", async () => {
   const submissions = [];
   const app = load(async (url, options) => {
@@ -87,7 +143,7 @@ test("attention links distinguish missing readings from stopped instances and re
   const {context} = load(async () => ({ok: false, json: async () => ({})}));
   const running = {state: "running", stats: {}, activity: {total: 0, tasks: []}};
   const data = {
-    instances: [{...running, target: "ok"}, {...running, target: "reviewer", activity: null},
+    instances: [{...running, target: "ok"},
       {state: "dead", target: "down"}, {state: "running", target: "partial"}],
     diskSampled: 100, disk: null, diskAlert: {above: true, threshold: 90},
     jobs: [{target: "ok", state: "success"}, {target: "ok", state: "failed"},
@@ -167,9 +223,27 @@ function stubSections(context) {
   vm.runInContext(`
     renderAttention = renderTasks = renderMetrics = renderDisk = showLinkedJob = () => {};
     node = () => ({append() {}});
-    for (const id of ["instances", "review-tools", "jobs"]) byId(id).replaceChildren = () => {};
+    for (const id of ["instances", "jobs"]) byId(id).replaceChildren = () => {};
   `, context);
 }
+
+test("a server rollback never offers instance actions or charts for the legacy service", () => {
+  const {context, element} = load(async () => ({ok: false, json: async () => ({})}));
+  stubSections(context);
+  const seen = [];
+  context.card = instance => instance.target;
+  element("instances").replaceChildren = (...targets) => seen.push(targets);
+  for (const section of ["renderAttention", "renderTasks", "renderMetrics"]) {
+    context[section] = data => seen.push(Array.from(data.instances, i => i.target));
+  }
+  context.render({sampled: 100, jobs: [], instances: [
+    {target: "work", state: "running", activity: {total: 1}},
+    {target: "reviewer", state: "running", activity: null},
+  ]});
+  assert.equal(element("online").textContent, "1 / 1");
+  assert.equal(element("active").textContent, "1");
+  assert.deepEqual(seen, [["work"], ["work"], ["work"], ["work"]]);
+});
 
 test("an hourly server rollback falls back to the server clock and disables longer ranges", async () => {
   const paths = [], data = {diskSampled: 6012, instances: [], jobs: []};

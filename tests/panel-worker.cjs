@@ -48,10 +48,10 @@ test("a stalled or disconnected launch shows the retry page", async () => {
   }
 });
 
-test("sign-in, the API, review links and non-navigation requests bypass the worker", () => {
+test("sign-in, the API, unknown paths and non-navigation requests bypass the worker", () => {
   const dispatch = worker(() => assert.fail("unexpected fetch"));
   for (const url of ["/?signin", "/?signin&job=" + "a".repeat(32), "/?job=invalid",
-    "/api/status", "/pr-review", "https://example.test/"]) {
+    "/api/status", "/other", "https://example.test/"]) {
     assert.equal(dispatch(url), undefined);
   }
   assert.equal(dispatch("/api/updates", "POST"), undefined);

@@ -30,6 +30,21 @@ class NewInstance(unittest.TestCase):
     def new(self, name, port):
         return self.invoke("new", name, port)
 
+    def test_retired_service_is_ignored_even_with_legacy_settings(self):
+        docker = self.root / "docker"
+        docker.write_text('#!/bin/sh\ntouch "$FIXTURE_ROOT/docker-called"\n')
+        docker.chmod(0o700)
+        (self.root / "reviewer").mkdir()
+        (self.root / "reviewer/reviewer.env").touch()
+        result = self.invoke("list")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertNotIn(b"reviewer", self.invoke("--help").stdout)
+        self.assertNotEqual(self.invoke("reviewer", "up", "-d").returncode, 0)
+        (self.instances / "reviewer.env").touch()
+        self.assertNotEqual(self.invoke("reviewer", "exec", "true").returncode, 0)
+        self.assertFalse((self.root / "docker-called").exists())
+
     def test_list_reads_effective_literal_ports_even_if_engine_is_down(self):
         docker = self.root / "docker"
         docker.write_text("#!/bin/sh\nexit 1\n")

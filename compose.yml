@@ -50,7 +50,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-      # Review skill, read-only. start-agents links it into the skill directories the CLIs read.
+      # Review skills, read-only. start-agents links it into the skill directories the CLIs read.
       - type: bind
         source: ./skills
         target: /etc/agents-skills
@@ -88,7 +88,7 @@ services:
           create_host_path: false
     environment:
       TZ: ${TZ:-Europe/Warsaw}
-      # docker exec does not inherit the PATH start-agents exports. The wrapper stays ahead of /usr/bin/git.
+      # docker exec does not inherit the PATH start-agents exports. Include the review-context command here too.
       PATH: /usr/local/lib/agents:/home/dev/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
       COPILOT_CUSTOM_INSTRUCTIONS_DIRS: /etc/agents-rules
       XDG_CONFIG_DIRS: /etc/package-index:/etc/xdg   # pip and uv read their system configuration here
@@ -106,8 +106,7 @@ services:
       - ALL
 
 networks:
-  # The instance's own network. AGENTS_SUBNET pins its address range for host rules that name it (e.g. ufw
-  # letting the agents reach the host's sshd for remote reviews); unset, Docker picks one. One range per instance.
+  # AGENTS_SUBNET pins the address range for host firewall rules. Otherwise Docker picks a range per instance.
   default:
     ipam:
       config:

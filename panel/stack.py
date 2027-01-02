@@ -69,8 +69,6 @@ def inventory():
         if (path.is_file() and re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
                 and name not in {"reviewer", "list", "new"}):
             targets[name] = "agents-" + name
-    if (ROOT / "reviewer/reviewer.env").is_file() and not (ROOT / "instances/reviewer.env").exists():
-        targets["reviewer"] = "reviewer"
     return targets
 
 
@@ -119,12 +117,12 @@ def snapshot():
         target, container = item
         state = live.get(container, "absent")
         activity = None
-        if target != "reviewer" and state == "running":
+        if state == "running":
             try:
                 activity = container_activity(container)
             except (OperationError, ValueError, RecursionError):
                 pass  # A starting T3 or a changed DB schema means unknown, not zero tasks.
-        saved = target != "reviewer" and image_exists(f"arendai-rollback/{container}:previous")
+        saved = image_exists(f"arendai-rollback/{container}:previous")
         return dict(target=target, state=state, stats=stats.get(container), activity=activity, rollback=saved)
 
     with ThreadPoolExecutor(max_workers=4) as pool:
@@ -137,20 +135,6 @@ def image_exists(name):
         return True
     except OperationError:
         return False
-
-
-def review_url(bind):
-    if "reviewer" not in inventory():
-        raise OperationError("Brak konfiguracji pr-review.")
-    ports = command("docker", "port", "reviewer", "8765/tcp").splitlines()
-    for addr in ports:
-        host, _, port = addr.rpartition(":")
-        if host == bind and port.isdecimal() and 0 < int(port) <= 65535:
-            url = command("docker", "exec", "reviewer", "/home/dev/.local/bin/pr-review", "ui",
-                          "--print-url", "--public", addr, limit=2048)
-            if re.fullmatch(re.escape(f"http://{addr}/?key=") + r"[A-Za-z0-9_-]+", url):
-                return url
-    raise OperationError("Ustaw DASHBOARD_BIND na adres VPN panelu i odtwórz kontener pr-review.")
 
 
 def fast_forward():
@@ -192,7 +176,7 @@ def require_idle(container):
         raise NotIdle(f"Oczekiwanie na zakończenie zadań: {sample['total']}.")
 
 
-def diagnosis(container, original_id, target):
+def diagnosis(container, original_id):
     try:
         current = command("docker", "inspect", "--format", "{{.Id}} {{.State.Status}}", container).split()
         if len(current) != 2:
@@ -203,7 +187,7 @@ def diagnosis(container, original_id, target):
     if current[1] != "running":
         return f"{identity}: {current[1]}."
     try:
-        command("docker", "exec", current[0], "/usr/bin/python3", "-I", "-c", PROBE, target, timeout=6, discard=True)
+        command("docker", "exec", current[0], "/usr/bin/python3", "-I", "-c", PROBE, timeout=6, discard=True)
         return f"{identity} działa i odpowiada na HTTP."
     except OperationError:
         return f"{identity} działa, ale test HTTP się nie powiódł."
@@ -231,47 +215,36 @@ def update(target, stage, *, idle=False):
     except NotIdle:
         raise
     except OperationError as exc:
-        raise OperationError(f"{exc} {diagnosis(container, previous[0], target)}") from exc
+        raise OperationError(f"{exc} {diagnosis(container, previous[0])}") from exc
 
 
 def apply_update(target, container, previous, stage, idle):
-    if target != "reviewer":
-        stage("Pobieranie zatwierdzonego main")
-        revision = fast_forward()
+    stage("Pobieranie zatwierdzonego main")
+    revision = fast_forward()
     # Compose derives its project from the env file, which can disagree with its filename.
-    service = "reviewer" if target == "reviewer" else "agents"
-    selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", service)
+    selected = command("./agentctl", target, "ps", "--quiet", "--no-trunc", "agents")
     if configured_container(target, idle=idle) != container or previous[0] not in selected.splitlines():
-        note = " Katalog wdrożeniowy jest już zsynchronizowany z main." if target != "reviewer" else ""
-        raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera." + note)
-    if target == "reviewer":
-        stage("Odtwarzanie usługi pr-review z lokalnego obrazu")
-        command("./agentctl", "reviewer", "up", "-d", "--wait", "--wait-timeout", "90", timeout=150, discard=True)
-        stage("Instalacja pr-review z domyślnej gałęzi")
-        command("docker", "exec", "reviewer", "/usr/local/lib/reviewer/install-pr-review",
-                timeout=1200, discard=True)
-        stage("Ponowne uruchamianie pr-review")
-        command("./agentctl", "reviewer", "restart", timeout=90, discard=True)
-    else:
-        stage("Zachowywanie poprzedniego obrazu")
-        command("docker", "image", "tag", previous[2], f"arendai-rollback/{container}:previous")
-        stage("Budowanie obrazu T3")
-        command("./agentctl", target, "build", "--pull", "--build-arg", "STACK_REVISION=" + revision, timeout=3600, discard=True)
-        if idle:
-            # Use the originally selected container ID for a fresh read at the restart boundary.
-            require_idle(previous[0])
-        stage("Odtwarzanie instancji T3")
-        command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
-                "--pull", "never", "--wait", "--wait-timeout", "90", service, timeout=180, discard=True)
+        raise OperationError("Konfiguracja Compose nie wskazuje wybranego kontenera. "
+                             "Katalog wdrożeniowy jest już zsynchronizowany z main.")
+    stage("Zachowywanie poprzedniego obrazu")
+    command("docker", "image", "tag", previous[2], f"arendai-rollback/{container}:previous")
+    stage("Budowanie obrazu T3")
+    command("./agentctl", target, "build", "--pull", "--build-arg", "STACK_REVISION=" + revision, timeout=3600, discard=True)
+    if idle:
+        # Use the originally selected container ID for a fresh read at the restart boundary.
+        require_idle(previous[0])
+    stage("Odtwarzanie instancji T3")
+    command("./agentctl", target, "up", "-d", "--force-recreate", "--no-deps", "--no-build",
+            "--pull", "never", "--wait", "--wait-timeout", "90", "agents", timeout=180, discard=True)
     stage("Sprawdzanie odpowiedzi HTTP")
-    wait_until_ready(container, target)
+    wait_until_ready(container)
 
 
-def wait_until_ready(container, target):
+def wait_until_ready(container):
     deadline = time.monotonic() + 90
     while True:
         try:
-            command("docker", "exec", container, "/usr/bin/python3", "-I", "-c", PROBE, target,
+            command("docker", "exec", container, "/usr/bin/python3", "-I", "-c", PROBE,
                     timeout=6, discard=True)
             return
         except OperationError:
@@ -282,8 +255,6 @@ def wait_until_ready(container, target):
 
 def rollback(target, stage):
     """Recreate one instance from its saved image. The checkout and shared tag stay put."""
-    if target == "reviewer":
-        raise OperationError("Usługa pr-review nie ma zapisanego obrazu instancji.")
     stage("Sprawdzanie poprzedniego obrazu")
     container = configured_container(target, idle=False)
     if not container:
@@ -310,6 +281,6 @@ def rollback(target, stage):
                 "--pull", "never", "--wait", "--wait-timeout", "90", "agents",
                 timeout=180, discard=True, env=env)
         stage("Sprawdzanie odpowiedzi HTTP")
-        wait_until_ready(container, target)
+        wait_until_ready(container)
     except OperationError as exc:
-        raise OperationError(f"{exc} {diagnosis(container, previous_id, target)}") from exc
+        raise OperationError(f"{exc} {diagnosis(container, previous_id)}") from exc

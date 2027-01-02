@@ -28,12 +28,10 @@ ARG USER_GID=100
 # look for DejaVu, as CI runners and the services' images have it.
 # fonts-liberation and the libraries after it: what T3's browser (chrome-headless-shell, ~/.t3/tools) links
 # against; `t3 browser setup` would install them, but it needs root, which the agents do not have.
-# bubblewrap: Grok refuses to start under `--sandbox read-only` (pr-review) without it. It works only in the
-# reviewer, whose security_opt allow it (reviewer/compose.yml).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git openssh-client gnupg less procps jq ripgrep unzip \
-      python3 build-essential tini shellcheck libssl3 bubblewrap \
+      python3 build-essential tini shellcheck libssl3 \
       fonts-dejavu-core \
       fonts-liberation libasound2 libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libdbus-1-3 libgbm1 \
       libglib2.0-0 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 \
@@ -102,6 +100,9 @@ RUN curl -fsSL -o /tmp/agy.tgz \
  && install -m 755 /tmp/antigravity /usr/local/bin/agy \
  && rm /tmp/agy.tgz /tmp/antigravity
 ENV AGY_CLI_DISABLE_AUTO_UPDATE=true
+
+# Login shells reset PATH. Keep the helper on the live, read-only Compose mount.
+RUN ln -s ../lib/agents/review-context /usr/local/bin/review-context
 
 # Non-root user matching host user "dev" (uid 1001, gid 100)
 RUN useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash dev \

@@ -29,7 +29,6 @@
     <div class="metrics">
       <div><span>Instancje T3 online</span><strong id="online">—</strong></div>
       <div><a href="#activity"><span>Aktywne zadania ↘</span><strong id="active">—</strong></a></div>
-      <div><span>Usługa pr-review</span><strong class="service-metric" id="review-state">—</strong></div>
     </div>
     <section id="attention" aria-labelledby="attention-title" hidden>
       <h2 id="attention-title">Wymaga uwagi</h2>
@@ -65,14 +64,25 @@
           <div id="disk-chart"></div></div>
       </section>
     </div><aside>
-      <section id="review"><h2>Przegląd kodu</h2><div class="review">
-        <h3>pr-review</h3><div id="review-tools"></div>
-      </div></section>
       <section><h2>Powiadomienia</h2><button id="push-toggle" type="button" disabled>Włącz powiadomienia</button>
         <p id="push-info" class="meta" role="status"></p></section>
       <section><h2>Ostatnie aktualizacje</h2><div id="linked-job"></div><div id="jobs" class="rows" aria-live="polite"></div></section>
     </aside></div>
   </main>
+  <dialog id="usage" aria-labelledby="usage-title"><div>
+    <div class="row-head">
+      <div><h2 id="usage-title">Użycie modeli</h2><p id="usage-instance" class="meta"></p></div>
+      <button id="usage-close" type="button" autofocus>Zamknij</button>
+    </div>
+    <div class="ranges" role="group" aria-label="Rodzaj statystyk">
+      <button id="usage-cost" type="button" aria-pressed="true">Tokeny i koszty</button>
+      <button id="usage-runs" type="button" aria-pressed="false">Praca w T3</button>
+    </div>
+    <p id="usage-status" class="meta" role="status"></p>
+    <div id="usage-results"></div>
+    <p id="usage-cost-note" class="meta">Kwoty to szacunki według stawek API. T3 może też uwzględniać użycie narzędzi CLI poza wątkami.</p>
+    <p id="usage-runs-note" class="meta" hidden>Czas od startu do zakończenia obejmuje oczekiwanie. Równoległe przebiegi sumują się. T3 może usuwać starsze kroki narzędzi.</p>
+  </div></dialog>
   <dialog id="confirm"><div>
     <h2 id="dialog-title">Zlecić aktualizację?</h2>
     <p id="detail"></p>

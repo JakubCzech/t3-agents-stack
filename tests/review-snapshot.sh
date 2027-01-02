@@ -17,7 +17,8 @@ git config --global user.email test@example.com
 # The fenced block that starts with "set -eu", with the placeholders filled in.
 awk '/^```bash$/ { block = ""; on = 1; next } /^```$/ { if (on && block ~ /^set -eu\n/) { printf "%s", block; exit } on = 0 }
      on { block = block $0 "\n" }' "$here/skills/pr-review-requested/SKILL.md" |
-  sed 's|^n=<n> repo=<owner>/<repo>$|n=1 repo=owner/repo|' >"$work/snapshot.sh"
+  sed -e 's|^n=<n> repo=<owner>/<repo>$|n=1 repo=owner/repo|' \
+      -e 's|/tmp/pr-review-requested|"$SNAPSHOT_FIXTURE"/pr-review-requested|g' >"$work/snapshot.sh"
 check "the script is found and has no placeholder left" 'grep -q "^n=1 repo=owner/repo$" "$work/snapshot.sh" && ! grep -q "=<" "$work/snapshot.sh"'
 
 # A pull request that brings hooks and hides a change behind .gitattributes.
@@ -96,7 +97,7 @@ case " \$* " in *" \$(cat "$work/move-after" 2>/dev/null || echo none) "*)
 esac
 GIT
 chmod +x "$work/bin/gh" "$work/bin/git"
-snapshot() { rm -f "$work/gh-calls"; PATH=$work/bin:$PATH bash "$work/snapshot.sh" >"$work/out" 2>&1; }
+snapshot() { rm -f "$work/gh-calls"; SNAPSHOT_FIXTURE=$work PATH=$work/bin:$PATH bash "$work/snapshot.sh" >"$work/out" 2>&1; }
 run_dir() { sed -n 's/^run: //p' "$work/out"; }
 
 check "takes a snapshot" 'snapshot'

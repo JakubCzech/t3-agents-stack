@@ -2,8 +2,8 @@
 
 Run T3 Code, Claude Code, Codex, Grok, Copilot CLI and Antigravity in separate per-instance
 Docker environments on an amd64 host. Each instance has its own home volume, project directory,
-logins and WireGuard port. The optional reviewer uses a separate volume. The operations panel
-runs on the host so you can follow an update while the selected container restarts.
+logins and WireGuard port. The operations panel runs on the host so you can follow an update
+while the selected container restarts.
 
 ## New instance
 
@@ -31,29 +31,37 @@ for the VPN firewall, CLI logins and per-instance settings.
 ## VPN operations panel
 
 From your phone, check alerts, search active tasks and view up to seven days of
-instance CPU, RAM and VPS disk usage. Compare the deployed build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
-restore one instance from its saved image, or open and update pr-review. The iPhone app can send a notification when a job
+instance CPU, RAM and VPS disk usage. Open [model usage](docs/panel.md#model-usage) for tokens,
+estimated API costs, elapsed time, tool steps and subagent counts by model. Compare the deployed
+build with `main`. Queue a T3 update now or after tasks finish, cancel a waiting update,
+or restore one instance from its saved image. The iPhone app can send a notification when a job
 finishes or when VPS disk usage crosses its threshold.
 
 After [host setup](docs/panel.md#set-up-the-host), open `http://10.8.0.1:8780` over WireGuard.
 For the Home Screen app and notifications, use the [HTTPS setup](docs/panel.md#install-on-iphone)
 and [Web Push instructions](docs/panel.md#update-notifications).
 
-## Reviewer (pr-review)
+## Code review in T3
 
-The reviewer runs from the agents image with its own GitHub login, repository permissions and
-review history. [Reviewer setup and remote review](docs/reviewer.md)
+Before pushing, the agent runs the project's checks and asks a fresh T3 child thread to review
+the committed branch. The verdict stays in T3. The stack leaves Git and project hooks
+unchanged. The thread that opens a pull request waits for the Codex comment and the
+`Cursor Bugbot` check on the latest commit. It skips Copilot.
+
+Read the [review workflow](docs/review.md) and the [upgrade steps](docs/release-notes.md)
+before updating a host that used the standalone reviewer.
 
 ## Agent rules
 
-The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). The review procedure is
-[skills/pr-review/SKILL.md](skills/pr-review/SKILL.md), and reviews requested by others follow
-[skills/pr-review-requested/SKILL.md](skills/pr-review-requested/SKILL.md). Work on this repository also reads
-[AGENTS.md](AGENTS.md). [Mounts and instance overrides](docs/instances.md#agent-rules)
+The shared rules live in [rules/AGENTS.md](rules/AGENTS.md). The [t3-review skill](skills/t3-review/SKILL.md)
+covers the agent's own changes. [pr-review-requested](skills/pr-review-requested/SKILL.md) handles
+incoming review requests separately. Work on this repository also reads [AGENTS.md](AGENTS.md).
+See [instance management](docs/instances.md#agent-rules) for mounts, overrides and Claude settings.
 
-Inside an instance, `git push` of the current branch runs `pr-review` first. The wrapper is a check
-against a forgotten rule, not a sandbox: `/usr/bin/git push` skips it. The operator escape and the
-Claude `.env` deny rule are described with the [agent rules](docs/instances.md#agent-rules).
+## Harmony reports
+
+Use `$harmony-reports` in T3 for a read-only fleet review, analysis of demo results or an
+independent multi-model audit of demo and dev deployments. [Inputs, history and migration](docs/harmony-reports.md)
 
 ## Private package index
 

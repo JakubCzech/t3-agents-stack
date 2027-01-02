@@ -5,17 +5,18 @@
 #   ~/.claude/CLAUDE.md                         -> /etc/agents-rules/AGENTS.md
 #   ~/.codex/AGENTS.md                          -> /etc/agents-rules/AGENTS.md
 #   ~/.gemini/GEMINI.md                         -> /etc/agents-rules/AGENTS.md
-#   ~/.claude/skills/pr-review                  -> /etc/agents-skills/pr-review
-#   ~/.agents/skills/pr-review                  -> /etc/agents-skills/pr-review
-#   ~/.gemini/antigravity-cli/skills/pr-review  -> /etc/agents-skills/pr-review
+#   ~/.claude/skills/t3-review                  -> /etc/agents-skills/t3-review
+#   ~/.agents/skills/t3-review                  -> /etc/agents-skills/t3-review
+#   ~/.gemini/antigravity-cli/skills/t3-review  -> /etc/agents-skills/t3-review
 #   ~/.claude/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
 #   ~/.agents/skills/pr-review-requested        -> /etc/agents-skills/pr-review-requested
+#   ~/.{claude,agents,gemini/antigravity-cli}/skills/harmony-reports -> /etc/agents-skills/harmony-reports
 #   ~/.agents/skills/synced                     -> ~/.claude/skills/synced
 # Claude deny rules are not linked here. Compose mounts them at /etc/claude-code/managed-settings.json,
 # which Claude Code reads without taking the place of ~/.claude/settings.json.
 # A file already there that is not such a link is kept as <name>.local-<date> (nothing is deleted); a directory
-# is left alone. Rule links and the pr-review skill are required. The other skill links are optional.
-# When this directory contains git, it is placed first on PATH.
+# is left alone. Rule links and the t3-review skill are required. The other skill links are optional.
+# Expose the review-context helper to agent sessions. Git keeps its normal command and hooks.
 set -uo pipefail
 
 rules=${AGENTS_RULES:-/etc/agents-rules/AGENTS.md}
@@ -72,13 +73,20 @@ skills=${AGENTS_SKILLS:-/etc/agents-skills}
 if [[ ! -d $skills ]]; then
   warn "$skills is not mounted; review skill not linked"
 else
-  skill=$skills/pr-review
+  skill=$skills/t3-review
   [[ -f $skill/SKILL.md && -r $skill/SKILL.md ]] || { warn "$skill/SKILL.md is missing or unreadable"; exit 1; }
-  for path in "$home/.claude/skills/pr-review" "$home/.agents/skills/pr-review" \
-              "$home/.gemini/antigravity-cli/skills/pr-review"; do
-    link "$skill" "$path" || exit 1
+  for dir in "$home/.claude/skills" "$home/.agents/skills" "$home/.gemini/antigravity-cli/skills"; do
+    link "$skill" "$dir/t3-review" || exit 1
+    # Retire only the exact link an earlier start-agents created. Keep personal skills.
+    if [[ -L $dir/pr-review && $(readlink "$dir/pr-review") == "$skills/pr-review" ]]; then
+      rm -- "$dir/pr-review" || exit 1
+    fi
+    # Optional. Leave a personal copy in place and never start a job at container startup.
+    if [[ -r $skills/harmony-reports/SKILL.md && ! -e $dir/harmony-reports && ! -L $dir/harmony-reports ]]; then
+      ln -s "$skills/harmony-reports" "$dir/harmony-reports" || warn "could not link harmony-reports in $dir"
+    fi
   done
-  # Reviews requested from the user. Not part of the push gate, so T3 starts without it.
+  # Reviews requested from the user are optional.
   skill=$skills/pr-review-requested
   if [[ -f $skill/SKILL.md && -r $skill/SKILL.md ]]; then
     for path in "$home/.claude/skills/pr-review-requested" "$home/.agents/skills/pr-review-requested"; do
@@ -96,11 +104,11 @@ if [[ ! -e $settings && ! -L $settings ]]; then
   (umask 077; set -C; mkdir -p "$copilot_home" && printf '%s\n' '{"includeCoAuthoredBy": false}' >"$settings") ||
     warn "could not set the Copilot commit default in $settings"
 fi
-wrapper_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-if [[ -x $wrapper_dir/git ]]; then
+bin_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+if [[ -x $bin_dir/review-context ]]; then
   case :$PATH: in
-    *:"$wrapper_dir":*) ;;
-    *) PATH=$wrapper_dir${PATH:+:$PATH} ;;
+    *:"$bin_dir":*) ;;
+    *) PATH=$bin_dir${PATH:+:$PATH} ;;
   esac
   export PATH
 fi

@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""Identify the committed change for a T3 review, without fetching or writing a verdict."""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+
+
+FAMILIES = {"claude", "codex", "grok", "copilot", "antigravity"}
+GIT = ["git", "--no-replace-objects", "--no-pager"]
+SECRET = re.compile(
+    rb"(?:AKIA|ASIA)[A-Z0-9]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    rb"|gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|xox[baprs]-[A-Za-z0-9-]{10,}"
+    rb"|sk-(?:ant|proj)-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35}"
+)
+
+
+def git(*args, error=None):
+    result = subprocess.run([*GIT, *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    if result.returncode:
+        raise ValueError(error or f"git {args[0]} failed")
+    return os.fsdecode(result.stdout).removesuffix("\n")
+
+
+def authors(common, commits):
+    families = set()
+    for store in ("agents-review", "pr-review"):
+        for sha in commits:
+            try:
+                with os.scandir(common / store / "authors" / sha) as markers:
+                    families.update(m.name for m in markers if m.name in FAMILIES and m.is_dir(follow_symlinks=False))
+            except FileNotFoundError:
+                continue
+    return sorted(families)
+
+
+def scan(base_sha, head):
+    # Stream each commit, including side branches and changes reverted before HEAD.
+    # Compare merges to parent one without limiting traversal to that parent. Unlike
+    # combined diffs, this respects --text for binary files and covers octopus merges.
+    command = [*GIT, "log", "--format=commit %H", "--root", "--patch", "--diff-merges=first-parent",
+               "--no-color", "--no-notes", "--no-show-signature", "--no-ext-diff", "--no-textconv",
+               "--text", "--no-renames", "-U0", f"{base_sha}..{head}", "--"]
+    commits = []
+    hits = set()
+    in_hunk = False
+    with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as log:
+        for line in log.stdout:
+            if line.startswith(b"commit "):
+                commits.append(line.split()[1].decode("ascii"))
+                in_hunk = False
+            elif line.startswith(b"diff "):
+                in_hunk = False
+            elif line.startswith(b"@@"):
+                in_hunk = True
+            elif in_hunk and line.startswith(b"+"):
+                if SECRET.search(line.replace(b"\0", b"").replace(b"AKIAIOSFODNN7EXAMPLE", b"")):
+                    hits.add(commits[-1])
+    if log.returncode or not commits or commits[0] != head:
+        raise ValueError("could not scan the complete commit range")
+    if hits:
+        raise ValueError("possible secrets in commits " + ", ".join(sorted(hits)))
+    return commits
+
+
+def snapshot(base_ref):
+    branch = git("symbolic-ref", "--quiet", "HEAD", error="check out a local branch first")
+    if not branch.startswith("refs/heads/"):
+        raise ValueError("HEAD must name a local branch")
+    head = git("show-ref", "--verify", "--hash", branch)
+    base_sha = git("show-ref", "--verify", "--hash", base_ref, error="unknown remote-tracking branch")
+    return branch.removeprefix("refs/heads/"), head, base_sha
+
+
+def prepare(common, base):
+    if git("rev-parse", "--is-shallow-repository") != "false":
+        raise ValueError("review requires a full history")
+    if "/" not in base or base.startswith(("refs/", "-")):
+        raise ValueError("use a remote-tracking branch such as origin/main")
+    base_ref = f"refs/remotes/{base}"
+    git("check-ref-format", base_ref, error="invalid remote-tracking branch")
+    branch, head, base_sha = snapshot(base_ref)
+    merges = git("merge-base", "--all", base_sha, head, error="could not find a merge base").splitlines()
+    if len(merges) != 1:
+        raise ValueError("review requires a single merge base")
+    if merges[0] == head:
+        raise ValueError("no commits to review")
+    families = authors(common, scan(base_sha, head))
+    if snapshot(base_ref) != (branch, head, base_sha):
+        raise ValueError("branch, HEAD or base moved during preparation")
+    return dict(branch=branch, head=head, base=base, base_sha=base_sha, merge_base=merges[0], authors=families)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    record = commands.add_parser("record-author")
+    record.add_argument("family", choices=sorted(FAMILIES))
+    record.add_argument("commit", nargs="?", default="HEAD")
+    commands.add_parser("prepare").add_argument("base", metavar="REMOTE/BRANCH")
+    args = parser.parse_args()
+    # A partial clone may otherwise fetch missing objects during a read.
+    os.environ["GIT_ALLOW_PROTOCOL"] = ""
+    try:
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        if args.command == "record-author":
+            sha = git("rev-parse", "--verify", "--end-of-options", f"{args.commit}^{{commit}}")
+            os.umask(0o077)
+            (common / "agents-review" / "authors" / sha / args.family).mkdir(parents=True, exist_ok=True)
+        else:
+            print(json.dumps(prepare(common, args.base), separators=(",", ":")))
+    except (ValueError, OSError) as exc:
+        parser.exit(1, f"review-context: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

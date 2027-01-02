@@ -69,7 +69,7 @@ def history(jobs, now, period="1h"):
     with jobs.db() as db:
         for target, minute, cpu, memory in db.execute("""
                 SELECT target, :start + (minute - :start) / :step * :step AS bucket, MAX(cpu), MAX(memory)
-                FROM metrics WHERE minute BETWEEN :start AND :end
+                FROM metrics WHERE minute BETWEEN :start AND :end AND target != 'reviewer'
                 GROUP BY target, bucket ORDER BY bucket""", window(now, period)):
             result.setdefault(target, []).append([minute, round(cpu, 2), round(memory, 2)])
     return result

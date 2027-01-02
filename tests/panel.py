@@ -77,10 +77,9 @@ class PanelTests(unittest.TestCase):
                 return "agents-work\t6.2%\t1GiB / 4GiB"
             raise stack.OperationError("schema unavailable")
         with patch.object(stack, "command", side_effect=fake):
-            work, reviewer = stack.snapshot()["instances"]
+            work, = stack.snapshot()["instances"]
         self.assertEqual(work, dict(target="work", state="running", activity=None, rollback=False,
                                     stats=dict(cpu="6.2%", memory="1GiB / 4GiB")))
-        self.assertEqual(reviewer["state"], "exited")
 
     def test_invalid_activity_is_isolated_to_its_container(self):
         (self.root / "instances/second.env").touch()
@@ -91,6 +90,7 @@ class PanelTests(unittest.TestCase):
             if args[1] == "ps":
                 return "agents-work\trunning\nagents-second\trunning\nreviewer\trunning"
             if args[1] == "stats":
+                self.assertEqual(args[-2:], ("agents-second", "agents-work"))
                 return "agents-second\t2%\t1GiB / 4GiB"
             if args[1] == "image":
                 return "sha256:saved"
@@ -105,11 +105,10 @@ class PanelTests(unittest.TestCase):
                        dict(total=1, tasks=[{**task, "title": "\ud800"}]))
         for invalid in [json.dumps(sample) for sample in bad_samples] + ["incomplete JSON"]:
             with self.subTest(invalid=invalid[:45]), patch.object(stack, "command", side_effect=fake):
-                second, work, reviewer = stack.snapshot()["instances"]
+                second, work = stack.snapshot()["instances"]
                 self.assertIsNone(second["activity"])
                 self.assertEqual((second["state"], second["stats"]["cpu"]), ("running", "2%"))
                 self.assertEqual(work["activity"], valid)
-                self.assertEqual(reviewer["state"], "running")
 
     def test_bounded_subprocess_output_and_timeout(self):
         output = "print('x' * 64, end='')"
@@ -120,24 +119,18 @@ class PanelTests(unittest.TestCase):
             stack.command(sys.executable, "-c", "import time; time.sleep(5)", limit=64, timeout=0.1)
 
     def test_fixed_update_steps_and_failure(self):
-        for target in ("work", "reviewer"):
-            with self.subTest(target=target), patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward") as sync:
-                sync.return_value = "b" * 40
-                cmd.side_effect = lambda *args, **kw: ("id running sha256:old" if args[1] == "inspect" else "id")
-                stack.update(target, lambda _: None)
-                calls = [call.args for call in cmd.call_args_list]
-                if target == "work":
-                    sync.assert_called_once()
-                    self.assertLess(calls.index(("docker", "image", "tag", "sha256:old", "arendai-rollback/agents-work:previous")),
-                                    calls.index(("./agentctl", "work", "build", "--pull", "--build-arg", "STACK_REVISION=" + "b" * 40)))
-                    self.assertIn(("./agentctl", "work", "up", "-d", "--force-recreate", "--no-deps",
-                                   "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90",
-                                   "agents"), calls)
-                else:
-                    sync.assert_not_called()
-                    self.assertLess(calls.index(("docker", "exec", "reviewer", "/usr/local/lib/reviewer/install-pr-review")),
-                                    calls.index(("./agentctl", "reviewer", "restart")))
-                self.assertEqual(calls[-1][-2:], (stack.PROBE, target))
+        with patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward") as sync:
+            sync.return_value = "b" * 40
+            cmd.side_effect = lambda *args, **kw: ("id running sha256:old" if args[1] == "inspect" else "id")
+            stack.update("work", lambda _: None)
+            calls = [call.args for call in cmd.call_args_list]
+            sync.assert_called_once()
+            self.assertLess(calls.index(("docker", "image", "tag", "sha256:old", "arendai-rollback/agents-work:previous")),
+                            calls.index(("./agentctl", "work", "build", "--pull", "--build-arg", "STACK_REVISION=" + "b" * 40)))
+            self.assertIn(("./agentctl", "work", "up", "-d", "--force-recreate", "--no-deps",
+                           "--no-build", "--pull", "never", "--wait", "--wait-timeout", "90",
+                           "agents"), calls)
+            self.assertEqual(calls[-1], ("docker", "exec", "agents-work", "/usr/bin/python3", "-I", "-c", stack.PROBE))
         with patch.object(stack, "command") as cmd, patch.object(stack, "fast_forward", return_value="b" * 40):
             cmd.side_effect = ["id running sha256:old", "id", "", stack.OperationError("build failed"), "id running", ""]
             with self.assertRaisesRegex(stack.OperationError, "Poprzedni kontener działa i odpowiada"):
@@ -179,17 +172,15 @@ class PanelTests(unittest.TestCase):
             with self.assertRaises(stack.OperationError):
                 stack.fast_forward()
 
-    def test_link_requires_a_vpn_publication_and_exact_destination(self):
-        bind = "10.8.0.1"
-        expected = "http://10.8.0.1:8765/?key=example"
-        for output in (["127.0.0.1:8765"], ["10.8.0.1:8765", "https://example.org/"],
-                       ["10.8.0.1:8765", expected]):
-            with patch.object(stack, "command", side_effect=output):
-                if output[-1] == expected:
-                    self.assertEqual(stack.review_url(bind), expected)
-                else:
-                    with self.assertRaises(stack.OperationError):
-                        stack.review_url(bind)
+    def test_legacy_reviewer_cannot_be_updated_or_restored(self):
+        self.assertEqual(stack.inventory(), {"work": "agents-work"})
+        (self.root / "instances/reviewer.env").touch()
+        self.assertEqual(stack.inventory(), {"work": "agents-work"})
+        with patch.object(stack, "command") as command:
+            for operation in (stack.update, stack.rollback):
+                with self.assertRaises(stack.OperationError):
+                    operation("reviewer", lambda _: None)
+            command.assert_not_called()
 
     def test_queue_recovers_from_service_restart(self):
         self.jobs.enqueue("id1", "work")
@@ -197,7 +188,7 @@ class PanelTests(unittest.TestCase):
         after = Jobs(self.jobs.path)
         self.assertIsNone(after.take())
         self.assertEqual(after.recent()[0]["state"], "interrupted")
-        after.enqueue("id2", "reviewer")
+        after.enqueue("id2", "work")
         job = after.take()
         after.stage(job["id"], "Install")
         after.finish(job["id"], "failed", "error")
@@ -281,12 +272,27 @@ class PanelTests(unittest.TestCase):
                     self.assertEqual((status, mime), (401, "text/html; charset=utf-8"))
                     self.assertIn(html.escape(name).encode(), body)
                     self.assertIn(b'href="/?signin"', body)
-                for url in ("/api/status", "/pr-review"):
+                for url in ("/api/status", "/api/usage/work", "/api/usage/work/runs", "/pr-review"):
                     self.assertEqual(send("GET", url)[0], 401)
                 headers = {"Authorization": "Basic " + base64.b64encode(b"admin:test").decode(),
                            "Content-Type": "application/json"}
                 self.assertEqual(send("GET", "/?signin", **headers), send("GET", "/", **headers))
+                self.assertEqual(send("GET", "/pr-review", **headers)[0], 404)
+                self.assertEqual(send("GET", "/api/usage/reviewer", **headers)[0], 404)
+                with patch.object(server.usage, "read", return_value={"models": []}) as reader:
+                    self.assertEqual(send("GET", "/api/usage/work?target=other", **headers)[0], 404)
+                    status, _, body = send("GET", "/api/usage/work", **headers)
+                    reader.assert_called_once_with("work", runs=False)
+                    self.assertEqual((status, json.loads(body)), (200, {"models": []}))
+                    self.assertEqual(send("GET", "/api/usage/work/runs", **headers)[0], 200)
+                    reader.assert_called_with("work", runs=True)
+                    self.assertEqual(send("GET", "/api/usage/work/runs/other", **headers)[0], 404)
+                    reader.side_effect = stack.OperationError("private path")
+                    status, _, body = send("GET", "/api/usage/work", **headers)
+                    self.assertEqual(status, 503)
+                    self.assertNotIn(b"private path", body)
                 page = send("GET", "/", **headers)[2].decode()
+                self.assertNotIn("pr-review", page)
                 self.assertIn(f'<title>{html.escape(name)} · Panel agentów</title>', page)
                 self.assertIn(f'name="apple-mobile-web-app-title" content="{html.escape(name)}"', page)
                 self.assertNotIn("{{PANEL_NAME}}", page)
@@ -304,8 +310,9 @@ class PanelTests(unittest.TestCase):
                                       Origin=httpd.origin, **headers)[0], 202)
                 self.assertEqual(send("GET", "/api/jobs/" + job_id)[0], 401)
                 self.assertEqual(json.loads(send("GET", "/api/jobs/" + job_id, **headers)[2])["state"], "cancelled")
-                self.assertEqual(send("POST", "/api/updates", deferred.replace("work", "reviewer"),
-                                      Origin=httpd.origin, **headers)[0], 400)
+                for mode in ("now", "idle", "rollback"):
+                    legacy = json.dumps({"target": "reviewer", "id": "e" * 32, "mode": mode})
+                    self.assertEqual(send("POST", "/api/updates", legacy, Origin=httpd.origin, **headers)[0], 400)
                 sub = {"endpoint": "https://web.push.apple.com/example", "keys": {
                     "auth": base64.urlsafe_b64encode(bytes(16)).decode().rstrip("="),
                     "p256dh": base64.urlsafe_b64encode(b"\x04" + bytes(64)).decode().rstrip("=")}}
@@ -320,8 +327,6 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(send("POST", "/api/updates", body, Origin="http://" + httpd.authority,
                                       **headers)[0], 403)
                 self.assertEqual(send("POST", "/api/updates", body, Origin=httpd.origin, **headers)[0], 202)
-                rollback = json.dumps({"target": "reviewer", "id": "e" * 32, "mode": "rollback"})
-                self.assertEqual(send("POST", "/api/updates", rollback, Origin=httpd.origin, **headers)[0], 400)
             finally:
                 httpd.shutdown()
                 thread.join()
